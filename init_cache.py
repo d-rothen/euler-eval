@@ -17,18 +17,14 @@ from pathlib import Path
 
 
 def _configure_torch_home() -> tuple[Path | None, bool]:
-    """Derive TORCH_HOME from HF_HOME when TORCH_HOME is unset."""
-    torch_home = os.environ.get("TORCH_HOME")
-    if torch_home:
-        return Path(torch_home), False
+    """Derive TORCH_HOME from HF_HOME when TORCH_HOME is unset.
 
-    hf_home = os.environ.get("HF_HOME")
-    if not hf_home:
-        return None, False
+    The evaluation derives it the same way (``euler_eval.weights``), so the
+    weights cached here are the ones it finds.
+    """
+    from euler_eval.weights import configure_torch_home
 
-    derived = Path(hf_home) / "torch"
-    os.environ["TORCH_HOME"] = str(derived)
-    return derived, True
+    return configure_torch_home()
 
 
 def _warm_torchvision_models() -> list[str]:

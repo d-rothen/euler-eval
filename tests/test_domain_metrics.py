@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 import torch
 
-import euler_eval.evaluate as eval_mod
+import euler_eval.evaluators as eval_mod
 import euler_eval.metric_sets as metric_sets_mod
 from euler_eval import cli
 from euler_eval.cli import (

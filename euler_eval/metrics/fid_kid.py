@@ -19,6 +19,8 @@ from torch.utils.data import DataLoader, Dataset
 from torchvision.models import Inception_V3_Weights, inception_v3
 from tqdm import tqdm
 
+from ..weights import pretrained
+
 ArraySource = Union[np.ndarray, str, Path]
 
 
@@ -253,7 +255,8 @@ class FIDKIDMetric:
         self._non_blocking = self.device.type == "cuda"
 
         # Load Inception v3 and modify for feature extraction
-        self.model = inception_v3(weights=Inception_V3_Weights.DEFAULT)
+        with pretrained("FID/KID's Inception v3 weights (torchvision)"):
+            self.model = inception_v3(weights=Inception_V3_Weights.DEFAULT)
         self.model.fc = nn.Identity()  # Remove final classifier
         self.model = self.model.to(self.device)
         self.model.eval()

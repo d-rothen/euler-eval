@@ -18,7 +18,7 @@ from euler_eval.data import (
     to_numpy_points_3d,
     unproject_depth_to_points,
 )
-from euler_eval.evaluate import evaluate_points_3d_samples
+from euler_eval.evaluators import evaluate_points_3d_samples
 from euler_eval.metrics import (
     compute_cloud_distance_metrics,
     compute_decomposition_metrics,

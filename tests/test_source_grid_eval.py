@@ -38,7 +38,7 @@ def _crop_grid(top: int, left: int) -> dict:
 @pytest.fixture
 def light_learned_metrics(monkeypatch):
     """Stub the learned image metrics; alignment and depth metrics run for real."""
-    from euler_eval import evaluate
+    from euler_eval import evaluators as evaluate
 
     monkeypatch.setattr(
         evaluate, "LPIPSMetric",
@@ -56,7 +56,7 @@ def test_recorded_centre_crops_are_scored_on_the_pixels_they_cover(
     tmp_path, light_learned_metrics
 ):
     from euler_eval.data import build_depth_eval_dataset
-    from euler_eval.evaluate import evaluate_depth_samples
+    from euler_eval.evaluators import evaluate_depth_samples
 
     gt = _writer(tmp_path / "gt", "gt", _META)
     # The head records the usual crop; the second file overrides it.
@@ -113,7 +113,7 @@ def _absrel(per_file) -> list[float]:
 
 def test_declared_invalid_sentinels_are_not_scored(tmp_path, light_learned_metrics):
     from euler_eval.data import build_depth_eval_dataset, get_depth_metadata
-    from euler_eval.evaluate import evaluate_depth_samples
+    from euler_eval.evaluators import evaluate_depth_samples
 
     depth = _depth(0)
     gt_values = depth.copy()

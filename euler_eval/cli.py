@@ -45,7 +45,7 @@ from .data import (
     validate_sky_depth,
 )
 from .distributions import DistributionConfig
-from .evaluate import (
+from .evaluators import (
     evaluate_depth_samples,
     evaluate_points_3d_samples,
     evaluate_points_3d_sparse_samples,
@@ -1573,6 +1573,18 @@ def _sky_iou_summary_line(ds_name: str, results: dict) -> str | None:
     )
 
 
+class ConfigError(ValueError):
+    """The configuration or the arguments cannot be evaluated; nothing was evaluated.
+
+    The CLI prints it as ``Error loading config: ...`` and exits with 1;
+    :func:`euler_eval.evaluate` raises it.
+    """
+
+
+class _UsageError(ConfigError):
+    """A command-line usage error (the CLI prints it with its usage, exit 2)."""
+
+
 class _ArgumentParser(argparse.ArgumentParser):
     """An argument parser that can raise instead of exiting.
 
@@ -1673,6 +1685,7 @@ def _experiment_runs(
         modalities = entry.get("modalities")
         gt_modalities = entry.get("gt_modalities")
         run_config = _experiment_config(config, modalities, gt_modalities)
+        raised = parser.raise_errors
         parser.raise_errors = True
         try:
             if modalities is not None:
@@ -1722,7 +1735,7 @@ def _experiment_runs(
         except ValueError as e:
             raise ValueError(f"experiments[{index}] ({name!r}): {e}") from e
         finally:
-            parser.raise_errors = False
+            parser.raise_errors = raised
     return runs
 
 
@@ -1851,9 +1864,15 @@ def _finish_euler_train(et_run, et_resuming: bool) -> None:
 
 
 def _evaluate_runs(
-    runs: list[_Run], *, package_metadata: dict, et_run=None
+    runs: list[_Run],
+    *,
+    package_metadata: dict,
+    et_run=None,
+    written: dict | None = None,
 ) -> list[str]:
     """Run each experiment or split in turn; a failing one does not stop the rest.
+
+    *written* (optional) receives each run's results files by run label.
 
     Returns:
         Labels of the runs that failed.
@@ -1869,7 +1888,9 @@ def _evaluate_runs(
             print(f"  args: {' '.join(run.extra_args) or '(none)'}")
         print("#" * 60)
         try:
-            _evaluate(run, package_metadata=package_metadata, et_run=et_run)
+            files = _evaluate(run, package_metadata=package_metadata, et_run=et_run)
+            if written is not None:
+                written[run.label] = files
         except SystemExit as e:
             if e.code not in (None, 0):
                 failed.append(run.label)
@@ -2097,6 +2118,16 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--output-dir",
+        default=".",
+        metavar="DIR",
+        help=(
+            "Directory for the run's own files, the sanity-check report "
+            "(default: the current directory). Results are always written "
+            "into each prediction dataset's .eval/ folder."
+        ),
+    )
+    parser.add_argument(
         "--experiment",
         dest="experiments",
         action="append",
@@ -2126,13 +2157,16 @@ def _evaluate(
     *,
     package_metadata: dict,
     et_run=None,
-) -> None:
+) -> dict[str, dict[str, str]]:
     """Evaluate every configured prediction dataset with one set of arguments.
 
     The run's label (its experiment and split, if the config has
     ``experiments`` or ``splits``) keys the euler-train evaluations and the
-    sanity-check report so runs do not overwrite each other.
+    sanity-check report (written into ``--output-dir``) so runs do not
+    overwrite each other. Returns the results files written: dataset name ->
+    metric namespace -> path.
     """
+    written: dict[str, dict[str, str]] = {}
     args = run.args
     config = run.config
     distribution_config = run.distribution_config
@@ -2178,12 +2212,10 @@ def _evaluate(
     if args.sky_iou:
         # Unlike --mask-sky, never disable silently: the user asked for a metric.
         if segmentation_entry is None:
-            print(
-                "Error: --sky-iou requires gt.segmentation (or its alias "
-                "gt.semantic_segmentation) in config.",
-                file=sys.stderr,
+            raise ConfigError(
+                "--sky-iou requires gt.segmentation (or its alias "
+                "gt.semantic_segmentation) in config."
             )
-            sys.exit(1)
         implicit_text = (
             f", implicit at depth >= {args.sky_depth:g} m"
             if args.sky_depth is not None
@@ -2200,8 +2232,7 @@ def _evaluate(
                 segmentation_entry["path"], config_key=segmentation_key
             )
         except ValueError as e:
-            print(f"Error loading config: {e}", file=sys.stderr)
-            sys.exit(1)
+            raise ConfigError(str(e)) from e
     print("-" * 60)
 
     # Initialize sanity checker if not disabled
@@ -3891,6 +3922,7 @@ def _evaluate(
         # payload names them by metric namespace (results_files): the files
         # carry the protocol, which the run's meta.json does not copy.
         results_files: dict[str, str] = {}
+        written[ds_name] = results_files
 
         def _saved(save: dict, path: Path) -> None:
             namespace = (save.get("metricSet") or {}).get("metricNamespace")
@@ -3959,7 +3991,9 @@ def _evaluate(
         sanity_checker.print_report()
 
         report = sanity_checker.get_full_report()
-        report_path = Path(
+        report_dir = Path(getattr(args, "output_dir", None) or ".")
+        report_dir.mkdir(parents=True, exist_ok=True)
+        report_path = report_dir / (
             "sanity_check_report.json"
             if run.label is None
             else f"sanity_check_report_{run.label.replace('/', '_')}.json"
@@ -3967,6 +4001,7 @@ def _evaluate(
         with open(report_path, "w") as f:
             json.dump(report, f, indent=2)
         print(f"\nSanity check report saved to: {report_path}")
+    return written
 
 
 def _sweep_splits(
@@ -3974,18 +4009,17 @@ def _sweep_splits(
 ) -> list[_Run]:
     """Resolve the config's ``splits`` sweep and repeat *runs* per split.
 
-    Exits like a config error when the sweep matches nothing or a GT
-    reference lacks a split, and like a usage error for an unknown
+    Raises :class:`ConfigError` when the sweep matches nothing or a GT
+    reference lacks a split, and :class:`_UsageError` for an unknown
     ``--split``, all before any work.
     """
     try:
         sweep = resolve_split_sweep(config["splits"], config["gt"])
     except ValueError as e:
-        print(f"Error loading config: {e}", file=sys.stderr)
-        sys.exit(1)
+        raise ConfigError(str(e)) from e
     unknown = [name for name in args.splits or [] if name not in sweep.splits]
     if unknown:
-        parser.error(
+        raise _UsageError(
             f"--split {', '.join(map(repr, unknown))} is not among the splits "
             f"the config's 'splits' sweep matches ({', '.join(sweep.splits)})"
         )
@@ -4000,43 +4034,53 @@ def _sweep_splits(
     try:
         return _split_runs(runs, sweep, selected)
     except ValueError as e:
-        print(f"Error loading config: splits: {e}", file=sys.stderr)
-        sys.exit(1)
+        raise ConfigError(f"splits: {e}") from e
 
 
-def main():
-    parser = _build_parser()
-    argv = sys.argv[1:]
-    args = parser.parse_args(argv)
+def _parse(parser: _ArgumentParser, argv: list[str]) -> argparse.Namespace:
+    """The command line, checked; raises :class:`_UsageError`."""
+    raised = parser.raise_errors
+    parser.raise_errors = True
+    try:
+        args = parser.parse_args(argv)
+    except ValueError as e:
+        raise _UsageError(str(e)) from e
+    finally:
+        parser.raise_errors = raised
     try:
         _finish_args(args)
     except ValueError as e:
-        parser.error(str(e))
+        raise _UsageError(str(e)) from e
+    return args
 
-    # Emit producer provenance before configuration loading or evaluation work.
-    package_metadata = _log_package_metadata()
 
-    # Load and validate config
+def _resolve(
+    parser: _ArgumentParser, args: argparse.Namespace, argv: list[str]
+) -> tuple[dict, list[_Run]]:
+    """Load the config and resolve every run (experiment, split), before any work.
+
+    Raises :class:`ConfigError` (a config problem) or :class:`_UsageError`
+    (an argument that does not fit the config).
+    """
     try:
         config = load_config(args.config)
     except (json.JSONDecodeError, ValueError) as e:
-        print(f"Error loading config: {e}", file=sys.stderr)
-        sys.exit(1)
+        raise ConfigError(str(e)) from e
 
     experiments = config.get("experiments")
     if experiments is None:
         if args.experiments:
-            parser.error(
+            raise _UsageError(
                 "--experiment selects from the config's 'experiments' section, "
                 "which this config does not have"
             )
         try:
             runs = [_prepare_run(args, config)]
         except ValueError as e:
-            parser.error(str(e))
+            raise _UsageError(str(e)) from e
     else:
         if args.eval_name != DEFAULT_EVAL_NAME:
-            parser.error(
+            raise _UsageError(
                 "--eval-name cannot be combined with the config's 'experiments': "
                 "each experiment's 'name' names its results"
             )
@@ -4045,44 +4089,87 @@ def main():
             name for name in (args.experiments or []) if name not in names
         ]
         if unknown:
-            parser.error(
+            raise _UsageError(
                 f"--experiment {', '.join(map(repr, unknown))} is not in the "
                 f"config's experiments ({', '.join(names)})"
             )
         try:
             runs = _experiment_runs(parser, argv, config, selected=args.experiments)
         except ValueError as e:
-            print(f"Error loading config: {e}", file=sys.stderr)
-            sys.exit(1)
+            raise ConfigError(str(e)) from e
 
     if "splits" not in config:
         if args.splits:
-            parser.error(
+            raise _UsageError(
                 "--split selects from the config's 'splits' sweep, which this "
                 "config does not have"
             )
     else:
         runs = _sweep_splits(parser, args, config, runs)
+    return config, runs
 
+
+def _execute(
+    config: dict,
+    runs: list[_Run],
+    *,
+    package_metadata: dict,
+    written: dict | None = None,
+) -> tuple[list[str], bool]:
+    """Evaluate the runs; returns (labels of failed runs, whether a zip write failed).
+
+    One run without a label raises what it raises; several runs each fail on
+    their own (:func:`_evaluate_runs`). *written* receives the results files
+    by run label (``None`` for the single unlabelled run).
+    """
     progress = euler_progress.start("eval")
     et_run, et_resuming = _start_euler_train(config)
-    failed = []
+    failed: list[str] = []
     unwritten = False
     # Every result bound for a zip archive is written once per archive at
     # the end, not once per run and modality.
     try:
         with batched_zip_writes():
             if len(runs) == 1 and runs[0].label is None:
-                _evaluate(runs[0], package_metadata=package_metadata, et_run=et_run)
+                files = _evaluate(runs[0], package_metadata=package_metadata, et_run=et_run)
+                if written is not None:
+                    written[None] = files
             else:
                 failed = _evaluate_runs(
-                    runs, package_metadata=package_metadata, et_run=et_run
+                    runs, package_metadata=package_metadata, et_run=et_run, written=written
                 )
     except ZipWriteError as e:
         print(f"\nError: {e}", file=sys.stderr)
         unwritten = True
     _finish_euler_train(et_run, et_resuming)
     progress.close(done=not (failed or unwritten))
+    return failed, unwritten
+
+
+def main():
+    parser = _build_parser()
+    argv = sys.argv[1:]
+    try:
+        args = _parse(parser, argv)
+    except _UsageError as e:
+        parser.error(str(e))
+
+    # Emit producer provenance before configuration loading or evaluation work.
+    package_metadata = _log_package_metadata()
+
+    try:
+        config, runs = _resolve(parser, args, argv)
+    except _UsageError as e:
+        parser.error(str(e))
+    except ConfigError as e:
+        print(f"Error loading config: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    try:
+        failed, unwritten = _execute(config, runs, package_metadata=package_metadata)
+    except ConfigError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
     if failed or unwritten:
         sys.exit(1)
 

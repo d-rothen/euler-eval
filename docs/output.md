@@ -547,8 +547,9 @@ AbsRel above 1.0, SILog indicating a scale mismatch, suspicious edge densities â
 and reports them grouped by metric and warning type.
 
 Warnings are printed per prediction dataset as the run proceeds, and the full
-report is written to `sanity_check_report.json` in the **current working
-directory** at the end of the run. Disable the checks with `--no-sanity-check`,
+report is written to `sanity_check_report.json` in `--output-dir` (default:
+the current working directory; `euler_eval.evaluate()` always passes its
+`output_dir`) at the end of the run. Disable the checks with `--no-sanity-check`,
 or point them at a different threshold file with `--metrics-config`.
 
 Sanity warnings never fail a run â€” they exist to catch a misconfigured

@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import euler_eval.evaluate as eval_mod
+import euler_eval.evaluators as eval_mod
 import euler_eval.metrics.fid_kid as fid_mod
 
 

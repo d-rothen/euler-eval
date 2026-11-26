@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import euler_eval.evaluate as eval_mod
+import euler_eval.evaluators as eval_mod
 from euler_eval import cli
 from tests.eval_output import read_eval_json
 

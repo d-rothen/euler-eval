@@ -24,7 +24,7 @@ from euler_eval.data import (
     to_numpy_mask,
     to_numpy_rgb,
 )
-from euler_eval.evaluate import _extract_hierarchy, _get_intrinsics_K, _get_sky_mask
+from euler_eval.evaluators import _extract_hierarchy, _get_intrinsics_K, _get_sky_mask
 
 # ---------------------------------------------------------------------------
 # Constants for the stub data

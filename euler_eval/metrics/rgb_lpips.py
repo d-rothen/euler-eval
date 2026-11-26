@@ -6,6 +6,8 @@ import lpips
 import numpy as np
 import torch
 
+from ..weights import pretrained
+
 
 def _resolve_device(device: Union[str, torch.device]) -> torch.device:
     """Resolve a metric runtime device with CUDA fallback."""
@@ -38,7 +40,8 @@ class RGBLPIPSMetric:
         """
         self.device = _resolve_device(device)
         self._non_blocking = self.device.type == "cuda"
-        self.model = lpips.LPIPS(net=net).to(self.device)
+        with pretrained(f"LPIPS's {net} weights (torchvision)"):
+            self.model = lpips.LPIPS(net=net).to(self.device)
         self.model.eval()
 
     def _prepare_input(self, img: np.ndarray) -> torch.Tensor:

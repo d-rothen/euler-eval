@@ -687,7 +687,7 @@ def _rgb_samples():
 def test_rgb_on_a_subset_of_files_is_compared_on_the_shared_files(
     monkeypatch, tmp_path
 ):
-    import euler_eval.evaluate as eval_mod
+    import euler_eval.evaluators as eval_mod
 
     monkeypatch.setattr(eval_mod, "RGBLPIPSMetric", _ConstantLPIPS)
     monkeypatch.setattr(eval_mod, "FIDKIDMetric", _ConstantFID)

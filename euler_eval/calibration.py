@@ -4,7 +4,7 @@ MultiModalDataset samples carry calibration either directly (a ``(3, 3)`` /
 ``(4, 4)`` tensor per sample) or wrapped in hierarchical-modality dicts and
 nested calibration payloads (e.g. a MUSES ``calib.json`` with named
 ``lidar2rgb`` transforms).  This module owns the tolerant extraction logic
-shared by the CLI evaluators (:mod:`euler_eval.evaluate`) and the
+shared by the CLI evaluators (:mod:`euler_eval.evaluators`) and the
 programmatic validation interface (:mod:`euler_eval.validation`).
 """
 

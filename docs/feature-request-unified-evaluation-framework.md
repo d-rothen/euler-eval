@@ -22,7 +22,7 @@ wrappers while moving their computation into the shared framework.
 ## Problem and motivation
 
 Today, adding a core metric requires wiring computation and storage in
-[`evaluate.py`](../euler_eval/evaluate.py), descriptions and paths in
+[`evaluators.py`](../euler_eval/evaluators.py), descriptions and paths in
 [`cli.py`](../euler_eval/cli.py), and sometimes separate per-file and dataset
 serialization logic. Deferred CPU/GPU batch results also patch mutable output
 dictionaries. The distribution contract is attached through a later tree walk

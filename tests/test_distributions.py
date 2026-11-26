@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from euler_eval import cli, evaluate as evaluation
+from euler_eval import cli, evaluators as evaluation
 from euler_eval.distribution_contract import validate_distribution_contract
 from euler_eval.distributions import (
     DistributionConfig,

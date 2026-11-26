@@ -5,7 +5,7 @@ import math
 import numpy as np
 import pytest
 
-import euler_eval.evaluate as eval_mod
+import euler_eval.evaluators as eval_mod
 from euler_eval.metrics import (
     aggregate_depth_binned_errors,
     compute_depth_binned_photometric_error,

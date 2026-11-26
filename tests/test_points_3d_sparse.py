@@ -17,7 +17,7 @@ from euler_eval.data import (
     project_point_cloud_to_point_map,
     unproject_depth_to_points,
 )
-from euler_eval.evaluate import evaluate_points_3d_sparse_samples
+from euler_eval.evaluators import evaluate_points_3d_sparse_samples
 from euler_eval.metrics import compute_sparse_cloud_distance_metrics
 from euler_eval.sanity_checker import SanityChecker
 

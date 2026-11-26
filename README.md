@@ -107,6 +107,23 @@ Every path accepts euler-loading's inline selectors, so splits and archives need
 no extra plumbing — `"/data/muses.zip:test#scope=rgb"` reads the `test` split
 straight out of the archive. Full schema: [Configuration](docs/configuration.md).
 
+From Python, `evaluate()` runs the same code as the CLI, raises instead of
+exiting, and writes only the results (into each prediction's `.eval/`) and,
+into the directory you give it, the configuration and the sanity-check report:
+
+```python
+from euler_eval import evaluate
+
+result = evaluate(config, "runs/evaluations/model_a",
+                  task="depth.dense",          # check the config scores this task
+                  device="cpu", depth_alignment="none")
+result.results["model_a"]["depth.eval"]       # .../model_a/depth/.eval/eval.json
+```
+
+Keyword options are the CLI's flags by name; `args=[...]` takes them as
+typed. On a node without internet access and without the cached LPIPS or
+Inception weights, `WeightsUnavailableError` says to run `euler-eval.init`.
+
 ## What it evaluates
 
 | Modality | Config key | Scored against | Headline metrics |
@@ -164,6 +181,12 @@ aggregator.summary()["standard"]["image_mean"]["absrel"]
 
 Multi-process runs reduce sufficient statistics rather than averages — see
 [In-training validation](docs/validation.md).
+
+`validation_set_for(task, key, gt=..., args=[...])` builds the validation set
+of a task (`depth.dense`, `depth.sparse`, `rgb.restoration`) with the settings
+of the CLI flags it is given, for euler-train's `declare_validation_set` /
+`log_validation`; each pass then compares with the CLI's evaluation of the
+same predictions (`same protocol`).
 
 ## Documentation
 

@@ -195,3 +195,42 @@ bins, affine alignment, a depth cap), and `compared on N shared files` with
 equal recomputed values for a pass on a subset. Sparse GT is built from the
 same helpers and tested on its own; an end-to-end comparison with the CLI on a
 sparse GT fixture is still to be added.
+
+## Validation sets of a task, and RGB
+
+`validation_set_for(task, key, gt=..., args=None, **settings)` builds the set
+of an euler-eval task: `depth.dense` and `depth.sparse` give a
+`DepthValidationSet`, `rgb.restoration` an `RGBValidationSet`. With *args*,
+the CLI flags of the evaluation the set stands for, the set takes the CLI's
+settings and defaults (`settings_from_args`: for depth `--depth-alignment`,
+whose default is `auto_affine`, `--sky-depth`, `--benchmark-depth-range`,
+`--spatial-alignment`); flags without an effect on what a pass scores are
+accepted, flags a pass cannot reproduce (`--mask-sky`,
+`--mask-sky-prediction`) raise. Explicit *settings* win.
+
+`RGBValidationSet(key, rgb_path=...)` scores PSNR and SSIM with the CLI's
+CPU code (`compute_rgb_psnr`, `compute_rgb_ssim`), averaged over the images
+where they are finite, on the prediction's grid (the GT is cropped or resized
+onto it, as in the CLI). Its declaration is the CLI's `rgb.eval` metricSet and
+protocol for `gt.rgb`; a pass over the same predictions reads `same protocol`
+with equal values (`tests/test_rgb_validation_set.py`). LPIPS, FID/KID and
+domain metrics need weights or whole populations and are left to the CLI.
+
+`gt_sample(sample)` returns a set's own sample of the item another sample
+names (its `id` and `full_id`), so a training loop scores its batches against
+the GT exactly as the CLI loads it:
+
+```python
+vset = validation_set_for("depth.dense", "val", gt="/data/ds:val#scope=depth",
+                          args=["--depth-alignment", "none"])
+run.declare_validation_set(vset.key, vset.declaration())
+validation = vset.new_pass()
+for batch in val_loader:
+    predictions = model(batch)["depth"]
+    for index, prediction in enumerate(predictions.cpu()):
+        item = {"id": batch["id"][index], "full_id": batch["full_id"][index]}
+        validation.add(vset.gt_sample(item), prediction)
+run.log_validation(vset.key, validation.record(step=step, epoch=epoch))
+```
+
+`euler-suite init` generates exactly this loop in a project's `train.py`.

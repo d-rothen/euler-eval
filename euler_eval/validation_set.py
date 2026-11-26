@@ -50,7 +50,7 @@ from .data import (
     to_numpy_intrinsics,
     to_numpy_point_cloud,
 )
-from .evaluate import (
+from .evaluators import (
     _apply_sky_depth,
     _CapClipping,
     _changed,
@@ -94,8 +94,11 @@ from .protocol import (
 __all__ = [
     "PER_ITEM_DEFAULT_LIMIT",
     "VALIDATION_SET_ALIGNMENT_MODES",
+    "VALIDATION_SET_TASKS",
     "DepthValidationPass",
     "DepthValidationSet",
+    "settings_from_args",
+    "validation_set_for",
 ]
 
 #: Alignment modes of a validation set (the CLI's ``--depth-alignment``).
@@ -337,6 +340,16 @@ class DepthValidationSet:
         """The ``euler.item_id/1`` of a dataset sample (as the CLI writes it)."""
         hierarchy, entry_id = _extract_hierarchy(sample)
         return _nfc(_item_id(hierarchy, entry_id))
+
+    def gt_sample(self, sample: Mapping[str, Any]) -> Mapping[str, Any]:
+        """This set's own sample (its GT as loaded) of the item *sample* names.
+
+        *sample* is anything with the item's ``id`` and ``full_id``, such as a
+        training batch's entries: validation then scores against the GT exactly
+        as the CLI loads it, whatever transforms the training data applies.
+        Raises ``KeyError`` for an item the set does not evaluate.
+        """
+        return _gt_sample(self, sample)
 
     def _read_references(self) -> dict:
         split = self._split
@@ -866,3 +879,103 @@ class DepthValidationPass:
                     for item in ids
                 ]
         return per_item, series
+
+
+#: The tasks :func:`validation_set_for` builds a validation set of.
+VALIDATION_SET_TASKS = ("depth.dense", "depth.sparse", "rgb.restoration")
+
+#: CLI flags whose effect an in-loop pass cannot reproduce, by task area.
+_UNAPPLIABLE_FLAGS = {
+    "depth": (("mask_sky", "--mask-sky"), ("mask_sky_prediction", "--mask-sky-prediction")),
+    "rgb": (("mask_sky", "--mask-sky"), ("benchmark_depth_range", "--benchmark-depth-range")),
+}
+
+
+def settings_from_args(task: str, args: Sequence[str]) -> dict:
+    """A validation set's settings from the CLI flags of the evaluation it stands for.
+
+    Parsed by the CLI's own parser, so the defaults are the CLI's too (for
+    depth: ``--depth-alignment auto_affine``). Flags that change no metric a
+    pass scores (devices, workers, domains, names) are accepted and have no
+    effect; flags whose effect a pass cannot reproduce (GT or predicted sky
+    masking) raise ``ValueError``.
+    """
+    from .cli import _build_parser
+    from .modalities import task as task_spec
+
+    spec = task_spec(task)
+    parser = _build_parser()
+    parser.raise_errors = True
+    parsed = parser.parse_args(["config.json", *[str(item) for item in args]])
+    for dest, flag in _UNAPPLIABLE_FLAGS.get(spec.area, ()):
+        if getattr(parsed, dest, None):
+            raise ValueError(
+                f"the evaluation is configured with {flag}, which in-training "
+                f"validation of {task} cannot apply; remove it from the "
+                "evaluation's flags or validate without it"
+            )
+    if spec.area == "depth":
+        return {
+            "alignment": parsed.depth_alignment,
+            "sky_depth": parsed.sky_depth,
+            "benchmark_depth_range": (
+                tuple(parsed.benchmark_depth_range) if parsed.benchmark_depth_range else None
+            ),
+            **({} if task == "depth.sparse" else {"spatial_alignment": parsed.spatial_alignment}),
+        }
+    return {"spatial_alignment": parsed.spatial_alignment}
+
+
+def validation_set_for(
+    task: str,
+    key: str,
+    *,
+    gt: str,
+    args: Optional[Sequence[str]] = None,
+    **settings: Any,
+) -> Any:
+    """The validation set of an euler-eval *task*, scored with the CLI's metric code.
+
+    *gt* is the task's GT (the CLI's ``gt.<key>``). *args* are the CLI flags
+    of the evaluation the set stands for (``["--depth-alignment", "none"]``);
+    with them the set takes the CLI's settings and defaults
+    (:func:`settings_from_args`). *settings* go to the set and win:
+
+    * ``depth.dense``: :class:`DepthValidationSet` with ``depth_path=gt``;
+    * ``depth.sparse``: :class:`DepthValidationSet` with ``sparse_depth_path=gt``
+      (``intrinsics_path`` and ``camera_extrinsics_path`` in *settings*);
+    * ``rgb.restoration``: :class:`~euler_eval.rgb_validation_set.RGBValidationSet`
+      with ``rgb_path=gt``.
+
+    Declare it with euler-train's ``run.declare_validation_set(vset.key,
+    vset.declaration())`` and log each pass with ``run.log_validation``; a
+    pass then compares with the CLI's evaluation of the same predictions.
+    """
+    if task not in VALIDATION_SET_TASKS:
+        known = ", ".join(sorted(TASKS))
+        raise ValueError(
+            f"no in-training validation for task {task!r}; validation sets exist for "
+            f"{', '.join(VALIDATION_SET_TASKS)} (euler-eval tasks: {known})"
+        )
+    if args is not None:
+        settings = {**settings_from_args(task, args), **settings}
+    if task == "depth.dense":
+        return DepthValidationSet(key, depth_path=gt, **settings)
+    if task == "depth.sparse":
+        return DepthValidationSet(key, sparse_depth_path=gt, **settings)
+    from .rgb_validation_set import RGBValidationSet
+
+    return RGBValidationSet(key, rgb_path=gt, **settings)
+
+
+def _gt_sample(validation_set: Any, sample: Mapping[str, Any]) -> Mapping[str, Any]:
+    index_of = getattr(validation_set, "_index_of_item", None)
+    if index_of is None:
+        index_of = dict(zip(validation_set.item_ids, validation_set.indices))
+        validation_set._index_of_item = index_of
+    item = validation_set.sample_item_id(sample)
+    if item not in index_of:
+        raise KeyError(
+            f"item {item!r} is not one validation set {validation_set.key!r} evaluates"
+        )
+    return validation_set.dataset[index_of[item]]

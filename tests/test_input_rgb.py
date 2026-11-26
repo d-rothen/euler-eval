@@ -9,7 +9,7 @@ import warnings
 import numpy as np
 import pytest
 
-import euler_eval.evaluate as eval_mod
+import euler_eval.evaluators as eval_mod
 from euler_eval import cli, data
 from euler_eval.cli import _rgb_eval_axes, _rgb_eval_descriptions
 from euler_eval.data import align_by_upscaling, classify_upscaling_alignment

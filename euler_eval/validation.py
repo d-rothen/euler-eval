@@ -1,6 +1,6 @@
 """Programmatic (in-training) depth validation interface.
 
-The CLI evaluators in :mod:`euler_eval.evaluate` pair on-disk ground truth
+The CLI evaluators in :mod:`euler_eval.evaluators` pair on-disk ground truth
 with an on-disk *prediction* dataset.  Training loops instead hold live,
 in-memory predictions and only the ground truth on disk.  This module exposes
 the same metric semantics for that use case:

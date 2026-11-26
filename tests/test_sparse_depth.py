@@ -9,7 +9,7 @@ from euler_eval.data import (
     to_numpy_extrinsics,
     to_numpy_point_cloud,
 )
-from euler_eval.evaluate import evaluate_sparse_depth_samples
+from euler_eval.evaluators import evaluate_sparse_depth_samples
 
 
 def test_to_numpy_point_cloud_accepts_extra_columns():

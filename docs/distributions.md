@@ -264,7 +264,7 @@ fallback from a malformed v1 payload to a legacy format.
 Pass `distribution_config=DistributionConfig(...)` to any of
 `evaluate_depth_samples`, `evaluate_sparse_depth_samples`,
 `evaluate_points_3d_samples` or `evaluate_points_3d_sparse_samples` in
-`euler_eval.evaluate`. Import `DistributionConfig` from
+`euler_eval.evaluators`. Import `DistributionConfig` from
 `euler_eval.distributions`. The result includes `distribution_info` with the
 registry shown above and typed leaves in aggregate and per-file branches.
 The CLI moves that registry into `metricSet.metadata.distributions` once.

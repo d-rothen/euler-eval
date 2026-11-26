@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from euler_eval import cli
-from euler_eval.evaluate import evaluate_depth_samples, evaluate_sparse_depth_samples
+from euler_eval.evaluators import evaluate_depth_samples, evaluate_sparse_depth_samples
 from euler_eval.metrics.fid_kid import FIDKIDMetric
 
 

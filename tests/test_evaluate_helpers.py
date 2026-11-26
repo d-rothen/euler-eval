@@ -3,7 +3,7 @@
 import numpy as np
 import torch
 
-from euler_eval.evaluate import (
+from euler_eval.evaluators import (
     _apply_sky_depth,
     _extract_hierarchy,
     _get_intrinsics_K,

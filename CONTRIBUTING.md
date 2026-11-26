@@ -47,7 +47,7 @@ mathematical names (`K`, `R`, `T`, `P`), as does `torch.nn.functional as F`.
    the [programmatic validation API](docs/validation.md).
 2. **Export it** from `euler_eval/metrics/__init__.py`, adding it to `__all__`
    under the right group.
-3. **Wire core metrics into the evaluator** in `euler_eval/evaluate.py`, and
+3. **Wire core metrics into the evaluator** in `euler_eval/evaluators.py`, and
    make sure the value lands under the correct metric key. Domain-specific,
    no-reference RGB metrics should instead be declared in
    `euler_eval/metric_sets.py`; the shared evaluator loop will compute and

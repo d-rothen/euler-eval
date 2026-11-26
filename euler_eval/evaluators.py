@@ -125,6 +125,7 @@ from .metrics import (
 )
 from .sanity_checker import SanityChecker
 from .utils.hierarchy_parser import set_value
+from .weights import WeightsUnavailableError
 
 SKY_MASK_ALIGNMENT_MAX_GT_PERCENTILE = 95.0
 
@@ -1095,7 +1096,7 @@ def _apply_sky_depth(
 
 
 # Calibration extraction lives in euler_eval.calibration (imported above with
-# private aliases that tests import from euler_eval.evaluate).
+# private aliases that tests import from euler_eval.evaluators).
 
 
 # ---------------------------------------------------------------------------
@@ -3214,6 +3215,8 @@ def evaluate_rgb_samples(
     if has_gt:
         try:
             lpips_metric = RGBLPIPSMetric(device=device)
+        except WeightsUnavailableError:
+            raise  # an offline node: the fix is euler-eval.init, not a missing metric
         except Exception as exc:
             print(f"Warning: Failed to initialize LPIPS metric: {exc}")
         if fid_backend == "builtin":

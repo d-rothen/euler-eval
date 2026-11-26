@@ -6,7 +6,7 @@ import json
 import numpy as np
 import pytest
 
-import euler_eval.evaluate as eval_mod
+import euler_eval.evaluators as eval_mod
 from euler_eval.metrics import (
     append_sky_iou_store,
     implicit_sky_from_depth,

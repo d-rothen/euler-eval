@@ -3,6 +3,49 @@
 Notable changes to euler-eval. Releases before 2.25.0 predate this file; see
 the git history for those.
 
+## 3.5.0
+
+### Added
+
+- **`euler_eval.evaluate(config, output_dir, *, task=None, args=(), **options)`**
+  (`euler_eval.api`): the CLI from Python. `config` is a mapping (written to
+  `<output_dir>/config.json`) or a path; options are the CLI flags by name
+  (`device="cpu"`, `depth_alignment="none"`, `domains=[...]`), `args` the
+  flags as typed; `task` checks that the config configures what the task
+  scores (`check_task`). Results go where they always go (each prediction's
+  `.eval/`), the run's own files into `output_dir`, nothing into the current
+  directory. Returns an `EvaluationResult` (results files by dataset and
+  metric namespace, per run label, and the sanity reports). Errors are
+  exceptions: `ConfigError` before any work, `EvaluationError` (with the
+  failed run labels) for failed experiments or splits.
+- **`--output-dir DIR`** for the run's own files (the sanity-check report;
+  default: the current directory).
+- **`WeightsUnavailableError`** (`euler_eval.weights`): LPIPS (depth and RGB)
+  and the builtin FID/KID wrap their pretrained weights; a download that
+  fails for want of a network raises an error naming the weights, the cache
+  directory and `euler-eval.init`, instead of a bare connection error. RGB no
+  longer drops LPIPS with a warning in that case. The evaluation derives
+  `TORCH_HOME` from `HF_HOME` exactly like `euler-eval.init`
+  (`configure_torch_home`), so weights cached on a shared `HF_HOME` are found.
+- **RGB validation sets** (`RGBValidationSet`, `RGBValidationPass`,
+  `euler_eval.rgb_validation_set`): `rgb.restoration` in-training validation
+  with the CLI's PSNR/SSIM code; its passes read `same protocol` against the
+  CLI's evaluation of the same predictions.
+- **`validation_set_for(task, key, gt=..., args=None, **settings)`**: the
+  validation set of `depth.dense`, `depth.sparse` or `rgb.restoration`, with
+  the settings of the evaluation's CLI flags (`settings_from_args`, the CLI's
+  parser and defaults; flags a pass cannot reproduce raise). `gt_sample()` on
+  both kinds of set returns the set's own GT sample of an item named by
+  another sample's `id`/`full_id`.
+
+### Changed
+
+- The module of the per-modality evaluators is `euler_eval.evaluators` (was
+  `euler_eval.evaluate`), so `euler_eval.evaluate` is the function.
+- `cli.main()` is built from `_parse`, `_resolve` and `_execute`, which
+  `evaluate()` shares; `--sky-iou` without GT segmentation and an invalid GT
+  segmentation path are `ConfigError`s (the CLI still prints them and exits 1).
+
 ## 3.4.0
 
 ### Added

@@ -249,4 +249,8 @@ weights used by `--domain dehazing` if `pyiqa` is installed. `TORCH_HOME` is der
 cache is usually enough.
 
 Set the same variables for the evaluation run itself so the cached weights are
-found.
+found; the evaluation derives `TORCH_HOME` from `HF_HOME` the same way. When a
+weight file is neither cached nor downloadable, the run stops with
+`WeightsUnavailableError`, naming the weights, the cache directory it looked
+in and `euler-eval.init` (an LPIPS that cannot load is never silently
+dropped).
