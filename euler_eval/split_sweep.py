@@ -25,25 +25,19 @@ from typing import Any, Iterable, Mapping
 
 from ds_crawler import list_dataset_splits
 
-from .config_paths import GT_SEGMENTATION_KEYS, gt_input_location, parse_modality_path
+from .config_paths import gt_input_location, parse_modality_path
+from .modalities import CONFIG_KEYS
 
 #: GT inputs paired with the evaluated frames by file ID.
-PAIRED_GT_KEYS = (
-    "rgb",
-    "input_rgb",
-    "depth",
-    "sparse_depth",
-    "rays",
-    "points_3d",
-    *GT_SEGMENTATION_KEYS,
+PAIRED_GT_KEYS = tuple(
+    entry.key for entry in CONFIG_KEYS if entry.section == "gt" and entry.pairing == "file"
 )
 #: GT inputs looked up by hierarchy position. A full index serves any subset
 #: of frames, so they read a split only where they define it.
-HIERARCHICAL_GT_KEYS = (
-    "calibration",
-    "intrinsics",
-    "camera_extrinsics",
-    "lidar_extrinsics",
+HIERARCHICAL_GT_KEYS = tuple(
+    entry.key
+    for entry in CONFIG_KEYS
+    if entry.section == "gt" and entry.pairing == "hierarchy"
 )
 GT_INPUT_KEYS = (*PAIRED_GT_KEYS, *HIERARCHICAL_GT_KEYS)
 

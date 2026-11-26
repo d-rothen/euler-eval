@@ -124,25 +124,53 @@ def indexed_sky_prediction(tmp_path):
 
 
 @pytest.fixture(autouse=True)
-def _strict_protocol(monkeypatch):
+def _schema_checked_protocol(monkeypatch):
     """Every ``protocol`` block the CLI writes in a test is valid (contract v2).
 
-    The CLI writes results without a protocol rather than fail an evaluation
-    whose block is invalid; in tests an invalid block is an error, checked by
+    The CLI already refuses to write results whose block cannot be built
+    (``ProtocolBuildError``); tests additionally check each block with
     euler-metric-naming's validator and, when installed, its JSON Schema.
     """
     from euler_metric_naming.contract import check_protocol
 
     from euler_eval import cli
-    from euler_eval.protocol import build_protocol
 
-    def strict(save, label, **kwargs):
-        block = build_protocol(eval_json=save, **kwargs)
+    built = cli._protocol
+
+    def checked(save, task, **kwargs):
+        block = built(save, task, **kwargs)
         check_protocol(block)
         _validate_protocol_schema(block)
         return block
 
-    monkeypatch.setattr(cli, "_protocol", strict)
+    monkeypatch.setattr(cli, "_protocol", checked)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_metric_set_registry(monkeypatch):
+    """Each test sees the metric sets and vocabularies of its own (possibly
+    faked) environment."""
+    from euler_metric_naming.contract import reload_vocabularies
+
+    from euler_eval.metric_sets import reload_metric_sets
+
+    reload_vocabularies()
+    reload_metric_sets()
+    yield
+    monkeypatch.undo()
+    reload_vocabularies()
+    reload_metric_sets()
+
+
+def use_builtin_metric_sets(monkeypatch, *metric_sets):
+    """Replace the shipped domains of this test with *metric_sets*.
+
+    They go through the same registration as the real ones.
+    """
+    from euler_eval import metric_sets as metric_sets_mod
+
+    monkeypatch.setattr(metric_sets_mod, "BUILTIN_METRIC_SETS", tuple(metric_sets))
+    metric_sets_mod.reload_metric_sets()
 
 
 def _validate_protocol_schema(block):

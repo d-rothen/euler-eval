@@ -1,6 +1,6 @@
 {
   "metricSet": {
-    "metricNamespace": "sparsedepth.eval",
+    "metricNamespace": "depth.eval",
     "producerKey": "euler-eval",
     "producerVersion": "contract-fixture-v1",
     "sourceKind": "computed",
@@ -112,7 +112,7 @@
     "gt_name": "synthetic",
     "pred_name": "contract-fixture"
   },
-  "sparsedepth": {
+  "depth": {
     "eval": {
       "native": {
         "distributions": {
@@ -171,7 +171,7 @@
               {
                 "id": "frame_0",
                 "metrics": {
-                  "sparsedepth": {
+                  "depth": {
                     "eval": {
                       "native": {
                         "distributions": {
@@ -222,7 +222,7 @@
               {
                 "id": "frame_0",
                 "metrics": {
-                  "sparsedepth": {
+                  "depth": {
                     "eval": {
                       "native": {
                         "distributions": {
@@ -269,7 +269,7 @@
               {
                 "id": "empty",
                 "metrics": {
-                  "sparsedepth": {
+                  "depth": {
                     "eval": {
                       "native": {
                         "distributions": {

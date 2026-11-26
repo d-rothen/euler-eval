@@ -134,7 +134,8 @@ metric is written under, is in [Metrics](docs/metrics.md).
 | **Per-file + aggregate** | Dataset-level numbers plus per-image metrics in dataset-hierarchy order, in the same file. |
 | **Sanity checks** | Results are validated against configurable thresholds; implausible ranges, degenerate inputs and scale mismatches are reported instead of quietly scored. |
 | **Structured metric names** | Each result carries a `metricSet` envelope declaring its namespace, axes, units and metric directions. |
-| **Composable domains** | `--domain dehazing` supplements the stable core set with prediction-only NIQE, FADE, MUSIQ and CLIP-IQA, and Hautière's e, r̄, σ against the hazy input; with only the hazy inputs configured, real-world sets without clear images can be scored. The registry is ready for additional domains. |
+| **Composable domains** | `--domain dehazing` supplements the stable core set with prediction-only NIQE, FADE, MUSIQ and CLIP-IQA, and Hautière's e, r̄, σ against the hazy input; with only the hazy inputs configured, real-world sets without clear images can be scored. Your own package adds domains through the `euler.metric_sets` entry-point group, no pull request needed ([details](docs/cli.md#installing-a-domain-from-your-own-package)). |
+| **Self-describing** | `euler-suite report` includes euler-eval's `evaluator_capability_report`: tasks, config keys with their canonical modality ids, output layout, domains and their providers ([details](docs/cli.md#capability-report)). |
 | **Split sweeps** | A `splits` section evaluates once per ds-crawler split whose name matches a pattern (`fog\d+`), one `split_<split>/eval.json` each. |
 | **euler-train logging** | Optional: register each evaluation in an experiment run with full package provenance. |
 

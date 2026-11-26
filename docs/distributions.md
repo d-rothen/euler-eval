@@ -143,7 +143,7 @@ exact streaming aggregation without storing all errors or rescanning a dataset.
 |---|---|
 | Dataset, depth | `depth.eval.metric.distributions.pixel_pool.rmse.distribution` |
 | Per-file, depth | `depth.eval.metric.distributions.rmse.distribution` |
-| Dataset, sparse depth | `sparsedepth.eval.metric.distributions.pixel_pool.rmse.distribution` |
+| Dataset, sparse depth (`depth.sparse`) | `depth.eval.metric.distributions.pixel_pool.rmse.distribution` |
 | Dataset, point maps | `points3d.eval.native.distributions.pixel_pool.rmse3d.distribution` |
 | Per-file, point maps | `points3d.eval.native.distributions.rmse3d.distribution` |
 

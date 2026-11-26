@@ -102,8 +102,9 @@ dataset with neither prints a warning and writes no sky keys.
 | Metric | Key |
 |---|---|
 | Sky IoU / precision / recall | `depth.eval.sky_segmentation.{explicit,implicit}.{pixel_pool,image_mean,image_median}.{iou,precision,recall}` |
-| Sparse-depth runs | `sparsedepth.eval.sky_segmentation.{explicit,implicit}.{pixel_pool,image_mean,image_median}.{iou,precision,recall}` |
-| Per file | `{depth,sparsedepth}.eval.sky_segmentation.{explicit,implicit}.{iou,precision,recall}` |
+| Per file | `depth.eval.sky_segmentation.{explicit,implicit}.{iou,precision,recall}` |
+
+Dense and sparse-GT depth runs (`depth.dense`, `depth.sparse`) write the same keys; the task tells them apart.
 
 `sky_segmentation` sits beside `native` and `metric`, not under them, because
 the IoU does not depend on the evaluated depth space. Sparse-depth runs score
@@ -161,13 +162,14 @@ Consequences:
 
 With a sparse pointcloud GT, only metrics that stay meaningful at isolated
 projected points are reported; dense image-quality and geometric metrics are
-skipped. Results serialize under the `sparsedepth.eval` root:
+skipped. Results serialize under the `depth.eval` root, task `depth.sparse`
+(before 3.4: `sparsedepth.eval`):
 
 | Metric | Key |
 |---|---|
-| Standard | `sparsedepth.eval.{native,metric}.standard.{image_mean,image_median,pixel_pool}.*` |
-| AbsRel / RMSE / SILog | `sparsedepth.eval.{native,metric}.depth_metrics.*` |
-| Sky segmentation (`--sky-iou`) | `sparsedepth.eval.sky_segmentation.*` ([details](#sky-segmentation)) |
+| Standard | `depth.eval.{native,metric}.standard.{image_mean,image_median,pixel_pool}.*` |
+| AbsRel / RMSE / SILog | `depth.eval.{native,metric}.depth_metrics.*` |
+| Sky segmentation (`--sky-iou`) | `depth.eval.sky_segmentation.*` ([details](#sky-segmentation)) |
 
 ## RGB
 
@@ -299,8 +301,10 @@ emitted — dense-neighbourhood `geometric` metrics are skipped — and
 (completeness/recall), since a correct dense prediction legitimately contains
 many points far from any sparse GT return. Results serialize under
 `points3d.eval.{native,metric}`. They are computed only for an explicit
-`datasets[].points_3d` prediction; a depth prediction against the same sparse
-GT produces only the separate `sparsedepth.eval` metric set.
+`datasets[].points_3d` prediction (task `points3d.sparse`); a depth prediction
+against the same sparse GT produces only its own `depth.eval` metric set (task
+`depth.sparse`). With `gt.sparse_depth`, a point map is never also scored as
+`points3d.dense`.
 
 ## Benchmark bins
 

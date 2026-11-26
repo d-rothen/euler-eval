@@ -13,7 +13,11 @@ import torch
 import euler_eval.evaluate as eval_mod
 import euler_eval.metric_sets as metric_sets_mod
 from euler_eval import cli
-from euler_eval.cli import _RGB_EVAL_DESCRIPTIONS, _rgb_eval_axes
+from euler_eval.cli import (
+    _RGB_EVAL_DESCRIPTIONS,
+    _rgb_eval_axes,
+    _rgb_eval_descriptions,
+)
 from euler_eval.metric_sets import (
     DEHAZING_METRIC_SET,
     MetricSet,
@@ -30,6 +34,7 @@ from euler_eval.metrics import (
     load_clipiqa,
     load_musiq,
 )
+from tests.conftest import use_builtin_metric_sets
 
 
 def _pattern_image(height: int, width: int) -> np.ndarray:
@@ -61,14 +66,16 @@ def test_dehazing_domain_extends_rgb_namespace_and_descriptions():
 
     assert "dehazing" not in default_categories
     assert "dehazing" in dehazing_categories
-    assert _RGB_EVAL_DESCRIPTIONS["niqe"].is_higher_better is False
-    assert _RGB_EVAL_DESCRIPTIONS["fade"].is_higher_better is False
-    assert _RGB_EVAL_DESCRIPTIONS["musiq"].is_higher_better is True
-    assert _RGB_EVAL_DESCRIPTIONS["musiq"].display_name == "MUSIQ"
-    assert _RGB_EVAL_DESCRIPTIONS["clipiqa"].is_higher_better is True
-    assert _RGB_EVAL_DESCRIPTIONS["clipiqa"].display_name == "CLIP-IQA"
-    assert _RGB_EVAL_DESCRIPTIONS["clipiqa"].min_value == 0.0
-    assert _RGB_EVAL_DESCRIPTIONS["clipiqa"].max_value == 1.0
+    assert "niqe" not in _RGB_EVAL_DESCRIPTIONS  # only once the domain is selected
+    descriptions = _rgb_eval_descriptions(resolve_metric_sets(("dehazing",)))
+    assert descriptions["niqe"].is_higher_better is False
+    assert descriptions["fade"].is_higher_better is False
+    assert descriptions["musiq"].is_higher_better is True
+    assert descriptions["musiq"].display_name == "MUSIQ"
+    assert descriptions["clipiqa"].is_higher_better is True
+    assert descriptions["clipiqa"].display_name == "CLIP-IQA"
+    assert descriptions["clipiqa"].min_value == 0.0
+    assert descriptions["clipiqa"].max_value == 1.0
 
 
 def test_dehazing_domain_lists_learned_metrics_after_natural_scene_metrics():
@@ -171,9 +178,7 @@ def test_package_versions_report_installed_and_missing_packages():
 
 def test_cli_rejects_domain_whose_package_is_missing_before_work(monkeypatch):
     missing = "euler_eval_definitely_missing_package"
-    monkeypatch.setitem(
-        metric_sets_mod.DOMAIN_METRIC_SETS, "dehazing", _metric_set_requiring(missing)
-    )
+    use_builtin_metric_sets(monkeypatch, _metric_set_requiring(missing))
     args = cli._build_parser().parse_args(["config.json", "--domain", "dehazing"])
 
     with pytest.raises(ValueError, match=f"needs the '{missing}' package"):
@@ -272,7 +277,7 @@ def test_rgb_evaluator_adds_domain_metrics_to_aggregate_and_per_file(
             ),
         ),
     )
-    monkeypatch.setitem(metric_sets_mod.DOMAIN_METRIC_SETS, "dehazing", dummy_set)
+    use_builtin_metric_sets(monkeypatch, dummy_set)
     monkeypatch.setattr(eval_mod, "RGBLPIPSMetric", _DummyLPIPS)
     monkeypatch.setattr(eval_mod, "FIDKIDMetric", _DummyFID)
     monkeypatch.setattr(eval_mod, "tqdm", lambda iterable, *args, **kwargs: iterable)
@@ -437,7 +442,7 @@ def test_rgb_evaluator_loads_model_metrics_once_on_its_device(monkeypatch):
             ),
         ),
     )
-    monkeypatch.setitem(metric_sets_mod.DOMAIN_METRIC_SETS, "dehazing", dummy_set)
+    use_builtin_metric_sets(monkeypatch, dummy_set)
     monkeypatch.setattr(eval_mod, "RGBLPIPSMetric", _DummyLPIPS)
     monkeypatch.setattr(eval_mod, "FIDKIDMetric", _DummyFID)
     monkeypatch.setattr(eval_mod, "tqdm", lambda iterable, *args, **kwargs: iterable)
@@ -473,7 +478,7 @@ def test_rgb_evaluator_stops_when_a_model_metric_cannot_load(monkeypatch):
             ),
         ),
     )
-    monkeypatch.setitem(metric_sets_mod.DOMAIN_METRIC_SETS, "dehazing", dummy_set)
+    use_builtin_metric_sets(monkeypatch, dummy_set)
     monkeypatch.setattr(eval_mod, "RGBLPIPSMetric", _DummyLPIPS)
     monkeypatch.setattr(eval_mod, "FIDKIDMetric", _DummyFID)
     image = np.zeros((16, 16, 3), dtype=np.float32)

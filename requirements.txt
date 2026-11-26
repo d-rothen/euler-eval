@@ -12,5 +12,6 @@ torchmetrics>=1.0
 tqdm>=4.62.0
 euler-loading>=2.36
 ds-crawler>=2.10
-euler-metric-naming>=0.4
+euler-metric-naming>=0.5.0
 euler-connector>=0.1
+euler-dataset-contract>=0.23.0

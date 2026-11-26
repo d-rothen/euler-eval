@@ -69,17 +69,16 @@ from .metrics.depth_standard import (
     summarize_standard_depth_store,
 )
 from .metrics.utils import get_benchmark_depth_bins
+from .modalities import TASKS
 from .naming import (
     DEPTH_EVAL_DESCRIPTIONS,
     SPARSE_DEPTH_EVAL_DESCRIPTIONS,
-    SPARSE_DEPTH_METRIC_ROOT,
     EvalNamespace,
     depth_eval_axes,
     sparse_depth_eval_axes,
 )
 from .protocol import (
     DEPTH_AXIS_ROLES,
-    DEPTH_VOCABULARIES,
     POLICIES,
     depth_gt_range,
     depth_parameters,
@@ -279,7 +278,8 @@ class DepthValidationSet:
         else:
             self.benchmark_boundaries = None
         self.references = self._read_references()
-        self.namespace = f"{SPARSE_DEPTH_METRIC_ROOT if self.sparse else 'depth'}.eval"
+        self.task = TASKS["depth.sparse" if self.sparse else "depth.dense"]
+        self.namespace = self.task.namespace
         self._document: Optional[dict] = None
 
     # -- construction from an evaluation --------------------------------------------------
@@ -363,18 +363,19 @@ class DepthValidationSet:
 
     def metric_set(self) -> dict:
         """The metricSet envelope of the set (namespace, axes, descriptions)."""
-        root = SPARSE_DEPTH_METRIC_ROOT if self.sparse else "depth"
         namespace = EvalNamespace(
             producer="euler-eval",
             producer_version=_version(),
-            modalities=(root,),
+            modalities=(self.task.prediction,),
             axes=self._axes(),
             descriptions=SPARSE_DEPTH_EVAL_DESCRIPTIONS if self.sparse else DEPTH_EVAL_DESCRIPTIONS,
         )
-        return namespace.metric_set_envelope(
-            root,
+        envelope = namespace.metric_set_envelope(
+            self.task.prediction,
             metadata={"calibration_mode": self.alignment, "validation_set": self.key},
         )
+        envelope["metricNamespace"] = self.task.namespace
+        return envelope
 
     def parameters(self) -> dict:
         """The configured parameters (the resolved ones are recorded per pass)."""
@@ -446,8 +447,7 @@ class DepthValidationSet:
                 self.benchmark_boundaries, self.benchmark_depth_range
             )
             protocol = protocol_block(
-                task="depth.sparse" if self.sparse else "depth.dense",
-                vocabularies=DEPTH_VOCABULARIES,
+                task=self.task.id,
                 metric_set=self.metric_set(),
                 references=self.references,
                 parameters=self.parameters(),

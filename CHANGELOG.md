@@ -3,6 +3,80 @@
 Notable changes to euler-eval. Releases before 2.25.0 predate this file; see
 the git history for those.
 
+## 3.4.0
+
+### Added
+
+- **Installed domains** (`euler.metric_sets` entry points, the suite's
+  extension protocol from euler-dataset-contract 0.23): a package declares
+  `underwater = "my_lab.euler:UNDERWATER"` (a `MetricSet`, or a callable
+  returning one) and `--domain underwater` works in every process of that
+  environment. Shipped and installed sets go through one registry and the
+  same checks (`metric_set_registry()`, `metric_set_problems`,
+  `reload_metric_sets()`); a shipped domain cannot be redefined
+  (`shadows_builtin`), conflicts, import failures and invalid sets are
+  reported and named by `--domain`, two selected domains may not report the
+  same metric. `MetricSet.provider` records who registered a set; results
+  record it (`meta.eval_params.metric_set_providers`). `MetricSet.vocabulary`
+  names an installed euler-metric-naming vocabulary whose terms define the
+  set's metrics in the protocol block. See
+  [docs/cli.md](docs/cli.md#installing-a-domain-from-your-own-package).
+- **Capability report** `evaluator_capability_report` 1.0
+  (`euler_eval.capabilities.capability_report`), registered in
+  `euler.capabilities` as `euler-eval`: tasks, every config key with the
+  contract key, representation and canonical modality id it resolves to,
+  the versioned output layout, domains with provider, the dataset contract
+  and distribution versions, vocabularies, extension problems.
+- `euler_eval.modalities`: the one table of config keys (`CONFIG_KEYS`) and
+  of tasks (`TASKS`) every modality spelling derives from;
+  `OUTPUT_LAYOUT` / `OUTPUT_LAYOUT_VERSION` (`1.0`).
+- Results record `meta.layout_version`, `meta.task`, `meta.modality_id` and
+  `meta.gt.modality` / `meta.gt.modality_id`.
+
+### Changed
+
+- **Sparse depth is written under `depth.eval`** (task `depth.sparse`, GT
+  reference `sparse_depth`), not `sparsedepth.eval`: one metric root per
+  prediction modality. Validation sets of sparse GT follow. The fixture
+  `counts-sparsedepth.eval.json` is now `counts-depth-sparse.eval.json`.
+- `meta.modality` of a sparse-depth result is the prediction key (`depth`);
+  the GT key is `meta.gt.modality` (`sparse_depth`).
+- **No stub protocol**: a protocol block that cannot be built stops that
+  evaluation with `ProtocolBuildError` naming the task and the cause; 3.3
+  wrote `{"schemaVersion": "2.0", "parameters": {}}` and a warning. A metric
+  that does not decompose under its namespace is an error (it used to be
+  left undefined with a warning); a protocol needs a known task id, whose
+  namespace the metricSet must declare. `build_protocol` / `protocol_block`
+  take the vocabularies from the task (the `vocabularies` argument is gone;
+  `extra_vocabularies` adds those of domain metric sets).
+- **Results never overwrite each other**: every results file of a dataset
+  entry is placed before any is written, and two evaluations landing on one
+  path (an `output_file` shared by several modalities, two modalities of one
+  unscoped root) stop the run. `save_results` without `modality` needs an
+  entry with exactly one prediction modality; results without a location
+  are an error (they used to land in the working directory).
+  `results_path` / `write_results` split the two steps.
+- Requires `euler-dataset-contract>=0.23.0` (used before, but undeclared)
+  and `euler-metric-naming>=0.5.0`.
+
+### Fixed
+
+- With `gt.sparse_depth` and `gt.depth` + intrinsics, a `points_3d`
+  prediction was evaluated twice (`points3d.dense` and `points3d.sparse`)
+  into the same `eval.json`, and the sparse result silently replaced the
+  dense one. A point map is now scored once, against the cloud;
+  `gt.points_3d` together with `gt.sparse_depth` is a configuration error.
+
+### Removed
+
+- `DOMAIN_METRIC_SETS` (use `metric_set_registry()`; the shipped sets are
+  `BUILTIN_METRIC_SETS`), `cli._RGB_EVAL_DESCRIPTIONS` no longer carries
+  domain metrics (`cli._rgb_eval_descriptions(metric_sets)` does),
+  `naming.SPARSE_DEPTH_METRIC_ROOT` / `SPARSE_DEPTH_METRIC_NAMESPACE`,
+  `protocol.DEPTH_VOCABULARIES`, `cli._sparse_depth_metric_set_envelope` /
+  `_points_3d_metric_set_envelope` (one `cli._task_envelope`), the
+  `_POINTS_3D_METRIC_*` / `_*_VOCABULARIES` constants (see `TASKS`).
+
 ## 3.2.0
 
 ### Added

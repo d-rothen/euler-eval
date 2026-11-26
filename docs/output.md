@@ -61,19 +61,27 @@ node, so jobs on different nodes are not kept apart there.
 `_`; `.json` is appended.
 
 `output_file` in a dataset entry overrides all of this. It is one path for the
-whole dataset entry: every modality evaluated for that entry is written to it,
-and the last one written replaces the others, so use it for single-modality
-entries.
+whole dataset entry, so use it for single-modality entries: two results of one
+run never share a file. Before anything is written, every results file of a
+dataset entry is placed; when two evaluations would land on the same path (an
+`output_file` shared by two evaluated modalities, or two modalities of one
+unscoped root) the run stops and names both, instead of keeping whichever was
+written last.
 
 Earlier releases wrote `eval.json` directly at the dataset root (inside the
 archive for zips). Readers such as euler-view look in `.eval/<scope>/`, then
 `.eval/`, then fall back to that legacy location.
 
-Each `eval.json` is atomic and declares one metric namespace. With
-`gt.sparse_depth`, a depth-family prediction writes only `sparsedepth.eval`; an
-explicit `points_3d` prediction writes only `points3d.eval` to the point
-map's own results file. A depth prediction does not implicitly produce a second points-3D metric
-set.
+Each `eval.json` is atomic: one task, one metric namespace. With
+`gt.sparse_depth`, a depth-family prediction is scored against the cloud
+(`depth.sparse`, namespace `depth.eval`) and an explicit `points_3d` prediction
+too (`points3d.sparse`, `points3d.eval`, in the point map's own results file);
+`depth.dense` and `points3d.dense` do not run then. A depth prediction does not
+implicitly produce a second points-3D metric set.
+
+The layout is versioned: `meta.layout_version` (currently `1.0`; files of
+euler-eval < 3.4 have none) and the `output_layout` of the
+[capability report](cli.md#capability-report).
 
 ## Anatomy of `eval.json`
 
@@ -123,8 +131,8 @@ set.
 | `metricSet` | The euler-metric-naming envelope: producer, namespace, axis declarations and per-metric descriptions (unit, direction, bounds), plus how the spaces were resolved |
 | `protocol` | The evaluation-protocol contract: references, settings, the evaluated items and how to compare and recompute every metric ([Comparing evaluations](#comparing-evaluations)) |
 | `dataset_info` | How many pairs were actually matched, and the display names of both sides |
-| `meta` | Full provenance: package version, device, both source paths and their resolved dimensions, modality metadata, and the effective evaluation flags |
-| *metric tree* | The metrics themselves, under the modality root (`depth`, `rgb`, `rays`, `sparsedepth`, `points3d`) |
+| `meta` | Full provenance: `layout_version`, the `task` (`depth.sparse`, …), the prediction's config key (`modality`) and canonical contract id (`modality_id`), the same for the GT (`gt.modality`, `gt.modality_id`), package version, device, both source paths and their resolved dimensions, modality metadata, and the effective evaluation flags |
+| *metric tree* | The metrics themselves, under the task's area (`depth`, `rgb`, `rays`, `points3d`) |
 | `per_file_metrics` | The same metrics per image, in dataset-hierarchy order |
 
 With `--distributions`, the metric tree and per-file entries also contain
@@ -348,14 +356,14 @@ already tell the inputs apart. A head that records an euler-preprocess crop
 configured but not read are absent: GT segmentation without `--mask-sky` or
 `--sky-iou`, GT depth and calibration of an RGB evaluation without `gt.rgb`.
 
-| Modality | References (when read) |
+| Task | References (when read) |
 |---|---|
-| `depth` | `gt`, `calibration`, `segmentation` |
-| `sparsedepth` | `gt` (`sparse_depth`), `intrinsics`, `camera_extrinsics`, `lidar_extrinsics`, `segmentation` |
-| `rgb` | `gt` (`rgb`), `input` (`input_rgb`), `depth`, `calibration`, `segmentation` |
-| `rays` | `gt`, `calibration` |
-| `points3d` (dense) | `gt` (`points_3d`, or `depth` it is synthesized from), `intrinsics`, `calibration`, `segmentation` |
-| `points3d` (sparse GT) | as `sparsedepth` |
+| `depth.dense` | `gt`, `calibration`, `segmentation` |
+| `depth.sparse` | `gt` (`sparse_depth`), `intrinsics`, `camera_extrinsics`, `lidar_extrinsics`, `segmentation` |
+| `rgb.restoration` | `gt` (`rgb`), `input` (`input_rgb`), `depth`, `calibration`, `segmentation` |
+| `rays.directions` | `gt`, `calibration` |
+| `points3d.dense` | `gt` (`points_3d`, or `depth` it is synthesized from), `intrinsics`, `calibration`, `segmentation` |
+| `points3d.sparse` | as `depth.sparse` |
 
 **Population.** The item ids are the per-file tree paths of
 `per_file_metrics` — the `children` keys from the root down, then the file
@@ -369,9 +377,9 @@ absent).
 **Parameters**, per modality (`spatial.*`, `sky.*` and the policy keys below
 are shared):
 
-| Modality | Parameters |
+| Task | Parameters |
 |---|---|
-| `depth`, `sparsedepth` | `depth.alignment.mode` (configured) and `depth.alignment.applied` (whether a fit ran), `depth.alignment.fit`, `fit_trim`, `fit_max_gt_percentile`, `depth.input_space`, `depth.cap.max_m` (`--sky-depth`), `depth.benchmark.range_m`, `depth.invalid.policy`, `depth.conversion`, `sky.gt.masking`, `sky.gt.missing_policy`, `sky.pred.masking`, `sky.pred.fill`, `sky.iou`, `spatial.policy`, `spatial.method`, `spatial.uniform`, `spatial.mask_resample`; dense depth also `spatial.resize_target` |
+| `depth.dense`, `depth.sparse` | `depth.alignment.mode` (configured) and `depth.alignment.applied` (whether a fit ran), `depth.alignment.fit`, `fit_trim`, `fit_max_gt_percentile`, `depth.input_space`, `depth.cap.max_m` (`--sky-depth`), `depth.benchmark.range_m`, `depth.invalid.policy`, `depth.conversion`, `sky.gt.masking`, `sky.gt.missing_policy`, `sky.pred.masking`, `sky.pred.fill`, `sky.iou`, `spatial.policy`, `spatial.method`, `spatial.uniform`, `spatial.mask_resample`; dense depth also `spatial.resize_target` |
 | `rgb` | `sky.gt.masking`, `sky.gt.missing_policy`, `spatial.policy`, `spatial.method`, `spatial.uniform`, `spatial.resize_target`, `spatial.mask_resample`, `spatial.gt_resample` (with `gt.rgb`), `rgb.fid.backend`, `rgb.input.alignment`, `rgb.input.alignment_policy`, `rgb.depth_bins.policy`, `rgb.depth_bins.edges_m`, `depth.benchmark.range_m`, `depth.invalid.policy` |
 | `rays` | `spatial.policy`, `spatial.method`, `spatial.uniform`, `spatial.resize_target`, `spatial.gt_resample`, `rays.fov_policy`, `rays.rho_a.threshold_deg` (resolved) |
 | `points3d` | `points3d.alignment.mode` and `points3d.alignment.applied` (`auto` resolves to no alignment from the CLI), `points3d.f_a.threshold_m`, `rays.fov_policy`, `rays.rho_a.threshold_deg`, `sky.gt.masking`, `sky.gt.missing_policy`, `spatial.policy`, `spatial.method`, `spatial.uniform`, `spatial.mask_resample`; dense also `spatial.resize_target` and, for a GT synthesized from depth, `depth.invalid.policy` |
@@ -472,13 +480,33 @@ dicts (and the euler-train payload) additionally expose a canonical `depth` /
 consumer can read one key without knowing how the run was configured. See
 [Spaces & alignment](alignment.md).
 
-## Wire-safe metric roots
+## Tasks, areas and modality spellings
 
-Serialized sparse-depth and points-3d metric paths are rooted at
-`sparsedepth.eval` and `points3d.eval` — no underscore — because downstream
-namespace validation applies a stricter rule to the first segment of a flattened
-metric path. The internal Python result dicts keep the `sparse_depth_*` /
-`points_3d_*` keys.
+Every spelling derives from two tables in `euler_eval.modalities`:
+
+| Task (`protocol.task`, `meta.task`) | Prediction key | GT key | Metric root (`<area>.eval`) | Primary vocabulary |
+|---|---|---|---|---|
+| `depth.dense` | `depth` (or `relative_depth`, `affine_depth`) | `depth` | `depth` | `euler.depth` |
+| `depth.sparse` | `depth` (…) | `sparse_depth` | `depth` | `euler.depth` |
+| `rgb.restoration` | `rgb` | `rgb` / `input_rgb` | `rgb` | `euler.rgb` |
+| `rays.directions` | `rays` | `rays` | `rays` | `euler.rays` |
+| `points3d.dense` | `points_3d` | `points_3d` (or `depth` + intrinsics) | `points3d` | `euler.points3d` |
+| `points3d.sparse` | `points_3d` | `sparse_depth` | `points3d` | `euler.points3d` |
+
+Config keys are the dataset contract's persisted keys and resolve to canonical
+ids (`points_3d` and `sparse_depth` → `geometry.scene.points`, told apart by
+their representation, `point_map` / `point_cloud`); results record both. The
+metric root is the prediction key in the metric-name grammar, whose first
+segment allows no `_`: `points_3d` is `points3d`, every other root is the key
+itself. Dense and sparse evaluations of one prediction share the root and are
+told apart by the task and the GT reference (`protocol.references.gt.modality`),
+which the comparison contract already judges (`not comparable · GT differs`).
+Releases before 3.4 wrote sparse depth under `sparsedepth.eval`. The internal
+Python result dicts keep the `sparse_depth_*` / `points_3d_*` keys.
+
+A protocol block that cannot be built stops that evaluation with
+`ProtocolBuildError`; results are never written without a valid block (3.3
+and earlier wrote a stub and a warning).
 
 ## Per-file metrics
 

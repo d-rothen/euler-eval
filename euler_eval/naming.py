@@ -14,8 +14,6 @@ __all__ = [
     "BENCHMARK_BIN_AXIS",
     "DEPTH_EVAL_DESCRIPTIONS",
     "SPARSE_DEPTH_EVAL_DESCRIPTIONS",
-    "SPARSE_DEPTH_METRIC_NAMESPACE",
-    "SPARSE_DEPTH_METRIC_ROOT",
     "EvalNamespace",
     "depth_eval_axes",
     "sparse_depth_eval_axes",
@@ -115,13 +113,6 @@ def _sparse_depth_eval_axes(
     if benchmark:
         axes["bin"] = _BENCHMARK_BIN_AXIS
     return axes
-
-# Downstream eval consumers validate metricSet.metricNamespace with a stricter
-# first-segment rule than euler_metric_naming's modality validator. Keep the
-# public Python sparse_depth result keys, but use a wire-compatible metric root
-# in eval.json so flattened metric paths live under the declared namespace.
-_SPARSE_DEPTH_METRIC_ROOT = "sparsedepth"
-_SPARSE_DEPTH_METRIC_NAMESPACE = f"{_SPARSE_DEPTH_METRIC_ROOT}.eval"
 
 # ── Metric descriptions ─────────────────────────────────────────────────────
 # Keys are *base metric names* (after stripping namespace + axes).
@@ -269,7 +260,5 @@ EvalNamespace = _EvalNamespace
 BENCHMARK_BIN_AXIS = _BENCHMARK_BIN_AXIS
 depth_eval_axes = _depth_eval_axes
 sparse_depth_eval_axes = _sparse_depth_eval_axes
-SPARSE_DEPTH_METRIC_ROOT = _SPARSE_DEPTH_METRIC_ROOT
-SPARSE_DEPTH_METRIC_NAMESPACE = _SPARSE_DEPTH_METRIC_NAMESPACE
 DEPTH_EVAL_DESCRIPTIONS = _DEPTH_EVAL_DESCRIPTIONS
 SPARSE_DEPTH_EVAL_DESCRIPTIONS = _SPARSE_DEPTH_EVAL_DESCRIPTIONS

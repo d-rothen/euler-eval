@@ -28,8 +28,7 @@
             },
             "depth": {
                 "path": "/path/to/model_a/depth"
-            },
-            "output_file": "/path/to/output/model_a_eval.json"
+            }
         },
         {
             "name": "model_b_depth_only",

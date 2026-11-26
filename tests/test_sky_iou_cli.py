@@ -414,7 +414,7 @@ def test_segmentation_scope_in_a_multi_scope_gt_archive(
 # ---------------------------------------------------------------------------
 
 
-def test_sparse_depth_writes_sky_iou_under_the_wire_safe_root(monkeypatch, tmp_path):
+def test_sparse_depth_writes_sky_iou_under_the_depth_root(monkeypatch, tmp_path):
     for name in ("gt_sparse", "intrinsics", "extrinsics", "segmentation", "pred"):
         (tmp_path / name).mkdir()
     config_path = tmp_path / "config.json"
@@ -479,19 +479,19 @@ def test_sparse_depth_writes_sky_iou_under_the_wire_safe_root(monkeypatch, tmp_p
     assert evaluate_kwargs["sky_mask_enabled"] is False
     assert builder_kwargs["segmentation_path"] == str(tmp_path / "segmentation")
     assert builder_kwargs["segmentation_modality_key"] == "semantic_segmentation"
-    sky_tree = saved["sparsedepth"]["eval"]["sky_segmentation"]
+    sky_tree = saved["depth"]["eval"]["sky_segmentation"]
     assert sky_tree["implicit"]["pixel_pool"] == sky
     assert saved["meta"]["sky_segmentation"]["gt_source"] == "gt.semantic_segmentation"
     assert saved["meta"]["sky_segmentation"]["threshold_m"] == 80.0
     file_metrics = saved["per_file_metrics"]["files"][0]["metrics"]
-    assert file_metrics["sparsedepth"]["eval"]["sky_segmentation"]["implicit"] == sky
+    assert file_metrics["depth"]["eval"]["sky_segmentation"]["implicit"] == sky
 
     axes = _declared_axes(saved)
-    names = list(_flatten(saved["sparsedepth"], "sparsedepth"))
-    names += list(_flatten(file_metrics["sparsedepth"], "sparsedepth"))
-    assert "sparsedepth.eval.sky_segmentation.implicit.pixel_pool.iou" in names
+    names = list(_flatten(saved["depth"], "depth"))
+    names += list(_flatten(file_metrics["depth"], "depth"))
+    assert "depth.eval.sky_segmentation.implicit.pixel_pool.iou" in names
     for name in names:
-        parsed = decompose(name, "sparsedepth.eval", axes)
+        parsed = decompose(name, "depth.eval", axes)
         if ".sky_segmentation." in name:
             assert (parsed.axes["category"], parsed.axes["variant"]) == (
                 "sky_segmentation", "implicit",

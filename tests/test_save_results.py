@@ -258,14 +258,22 @@ class TestSaveResultsDirectory:
         assert out == out_file
         assert out.exists()
 
-    def test_fallback_to_cwd(self):
-        results = {"depth": {"rmse": 0.5}}
-        config = {"name": "model"}
-        out = save_results(results, config)
+    def test_results_without_a_location_are_an_error(self, tmp_path, monkeypatch):
+        """No prediction path and no output_file: never a file in the cwd."""
+        monkeypatch.chdir(tmp_path)
+        with pytest.raises(ValueError, match="has no 'depth' path and no output_file"):
+            save_results({"depth": {"rmse": 0.5}}, {"name": "model"})
+        assert list(tmp_path.iterdir()) == []
 
-        assert out == Path("eval.json")
-        assert out.exists()
-        out.unlink()  # cleanup
+    def test_an_entry_with_several_modalities_needs_the_modality(self, tmp_path):
+        config = {
+            "name": "model",
+            "depth": {"path": str(_scoped_dir(tmp_path / "pred", "depth"))},
+            "rgb": {"path": str(_scoped_dir(tmp_path / "pred", "rgb"))},
+        }
+        with pytest.raises(ValueError, match="configures depth, rgb"):
+            save_results({"x": 1}, config)
+        assert save_results({"x": 1}, config, modality="rgb").parent.name == "rgb"
 
     def test_modalities_of_one_scoped_root_do_not_collide(self, tmp_path):
         root = _scoped_dir(tmp_path / "pred", "depth", "rgb")
@@ -305,11 +313,6 @@ class TestSaveResultsDirectory:
         assert json.loads(default.read_text()) == {"run": 1}
         assert json.loads(named.read_text()) == {"run": 2}
 
-    def test_fallback_to_cwd_uses_the_eval_name(self, tmp_path, monkeypatch):
-        monkeypatch.chdir(tmp_path)
-        out = save_results({"x": 1}, {"name": "model"}, eval_name="no_sky")
-        assert out == Path("no_sky.json")
-        assert (tmp_path / "no_sky.json").is_file()
 
     def test_output_file_takes_precedence(self, tmp_path):
         out_file = tmp_path / "custom" / "results.json"

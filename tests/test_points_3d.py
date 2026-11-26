@@ -423,11 +423,11 @@ def _flatten_numeric(obj, prefix=""):
 class TestCliNamespace:
     def test_envelope_namespace_conforms(self):
         from euler_eval.cli import (
+            _POINTS_3D_DENSE,
             _POINTS_3D_EVAL_DESCRIPTIONS,
-            _POINTS_3D_METRIC_NAMESPACE,
             _EvalNamespace,
             _points_3d_eval_axes,
-            _points_3d_metric_set_envelope,
+            _task_envelope,
         )
 
         ns = _EvalNamespace(
@@ -437,8 +437,8 @@ class TestCliNamespace:
             axes=_points_3d_eval_axes(),
             descriptions=_POINTS_3D_EVAL_DESCRIPTIONS,
         )
-        envelope = _points_3d_metric_set_envelope(ns, metadata={})
-        assert envelope["metricNamespace"] == _POINTS_3D_METRIC_NAMESPACE
+        envelope = _task_envelope(_POINTS_3D_DENSE, ns, metadata={})
+        assert envelope["metricNamespace"] == "points3d.eval"
         assert _METRIC_NAMESPACE_RE.fullmatch(envelope["metricNamespace"])
         assert envelope["axes"]["space"]["position"] == 0
         assert envelope["axes"]["reduction"]["position"] == 2
@@ -447,7 +447,7 @@ class TestCliNamespace:
 
     def test_real_metric_tree_paths_conform(self):
         """Flattened paths of an actual eval result live under points3d.eval."""
-        from euler_eval.cli import _POINTS_3D_METRIC_NAMESPACE, _clean_metric_tree
+        from euler_eval.cli import _POINTS_3D_DENSE, _clean_metric_tree
 
         gt, K = _gt_pointmap()
         pred = apply_point_transform(gt, 0.5, _rot_z(0.2), np.zeros(3, np.float32))
@@ -465,7 +465,7 @@ class TestCliNamespace:
         names = _flatten_numeric(eval_tree)
         assert names, "expected at least one metric path"
         for name in names:
-            assert name.startswith(f"{_POINTS_3D_METRIC_NAMESPACE}.")
+            assert name.startswith(f"{_POINTS_3D_DENSE.namespace}.")
             assert _METRIC_NAMESPACE_RE.fullmatch(name), name
 
     def test_validators_accept_points_3d(self, tmp_path):

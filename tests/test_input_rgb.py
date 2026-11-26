@@ -10,9 +10,8 @@ import numpy as np
 import pytest
 
 import euler_eval.evaluate as eval_mod
-import euler_eval.metric_sets as metric_sets_mod
 from euler_eval import cli, data
-from euler_eval.cli import _RGB_EVAL_DESCRIPTIONS, _rgb_eval_axes
+from euler_eval.cli import _rgb_eval_axes, _rgb_eval_descriptions
 from euler_eval.data import align_by_upscaling, classify_upscaling_alignment
 from euler_eval.metric_sets import (
     DEHAZING_METRIC_SET,
@@ -20,8 +19,10 @@ from euler_eval.metric_sets import (
     MetricOutput,
     MetricSet,
     NoReferenceRGBMetric,
+    resolve_metric_sets,
 )
 from euler_eval.metrics import load_hautiere
+from tests.conftest import use_builtin_metric_sets
 from tests.test_data_builders import _assert_modality, _install_captured_dataset
 from tests.test_protocol import _index
 
@@ -313,7 +314,7 @@ def domain(monkeypatch):
             ),
         ),
     )
-    monkeypatch.setitem(metric_sets_mod.DOMAIN_METRIC_SETS, "dehazing", metric_set)
+    use_builtin_metric_sets(monkeypatch, metric_set)
     monkeypatch.setattr(eval_mod, "tqdm", lambda iterable, *args, **kwargs: iterable)
     return calls
 
@@ -529,9 +530,10 @@ def test_dehazing_scores_hautiere_against_the_input():
         "hautiere_r",
         "hautiere_sigma",
     ]
-    assert _RGB_EVAL_DESCRIPTIONS["hautiere_e"].is_higher_better is True
-    assert _RGB_EVAL_DESCRIPTIONS["hautiere_r"].is_higher_better is True
-    sigma = _RGB_EVAL_DESCRIPTIONS["hautiere_sigma"]
+    descriptions = _rgb_eval_descriptions(resolve_metric_sets(("dehazing",)))
+    assert descriptions["hautiere_e"].is_higher_better is True
+    assert descriptions["hautiere_r"].is_higher_better is True
+    sigma = descriptions["hautiere_sigma"]
     assert sigma.is_higher_better is False
     assert (sigma.scale, sigma.min_value, sigma.max_value) == ("percentage", 0, 100)
 
@@ -645,3 +647,8 @@ def test_cli_evaluates_rgb_against_the_input_alone(monkeypatch, tmp_path):
     assert parameters["spatial.method"] is None
     assert parameters["sky.gt.masking"] is False
     assert saved["meta"]["input"]["dimensions"] == {"height": 8, "width": 12}
+    # Scored against the input only: the GT the task read is gt.input_rgb.
+    assert saved["meta"]["task"] == "rgb.restoration"
+    assert saved["meta"]["gt"]["modality"] == "input_rgb"
+    assert saved["meta"]["gt"]["modality_id"] == "appearance.camera.color"
+    assert "metric_set_providers" not in saved["meta"]["eval_params"]  # core only

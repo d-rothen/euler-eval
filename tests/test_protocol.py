@@ -77,11 +77,11 @@ _POINTS_3D_KEYS = {
     "spatial.mask_resample",
 }
 
-#: The documented parameter keys of each modality (docs/output.md).
+#: The documented parameter keys of each task (docs/output.md).
 EXPECTED_KEYS = {
-    "depth": _DEPTH_KEYS | {"spatial.resize_target", "spatial.mask_resample"},
-    "sparsedepth": _DEPTH_KEYS | {"spatial.mask_resample"},
-    "rgb": {
+    "depth.dense": _DEPTH_KEYS | {"spatial.resize_target", "spatial.mask_resample"},
+    "depth.sparse": _DEPTH_KEYS | {"spatial.mask_resample"},
+    "rgb.restoration": {
         "sky.gt.masking",
         "sky.gt.missing_policy",
         "spatial.policy",
@@ -98,7 +98,7 @@ EXPECTED_KEYS = {
         "depth.benchmark.range_m",
         "depth.invalid.policy",
     },
-    "rays": {
+    "rays.directions": {
         "spatial.policy",
         "spatial.method",
         "spatial.uniform",
@@ -107,8 +107,8 @@ EXPECTED_KEYS = {
         "rays.fov_policy",
         "rays.rho_a.threshold_deg",
     },
-    "points3d": _POINTS_3D_KEYS | {"spatial.resize_target"},
-    "points3d_sparse": _POINTS_3D_KEYS,
+    "points3d.dense": _POINTS_3D_KEYS | {"spatial.resize_target"},
+    "points3d.sparse": _POINTS_3D_KEYS,
 }
 
 FIXTURES = (
@@ -310,7 +310,7 @@ def test_depth_protocol(monkeypatch, tmp_path, depth_paths):
         "euler.core": "1.0", "euler.depth": "1.1", "euler.sky": "1.0",
     }
     parameters = protocol["parameters"]
-    assert set(parameters) == EXPECTED_KEYS["depth"]
+    assert set(parameters) == EXPECTED_KEYS["depth.dense"]
     assert parameters["depth.alignment.mode"] == "none"
     assert parameters["depth.alignment.applied"] is False
     assert parameters["depth.cap.max_m"] is None
@@ -861,7 +861,7 @@ def test_rgb_rays_and_points_3d_protocols(monkeypatch, tmp_path):
 
     rgb = protocol(paths["pred_rgb"])
     assert rgb["task"] == "rgb.restoration"
-    assert set(rgb["parameters"]) == EXPECTED_KEYS["rgb"]
+    assert set(rgb["parameters"]) == EXPECTED_KEYS["rgb.restoration"]
     assert rgb["parameters"]["rgb.fid.backend"] == "builtin"
     assert rgb["parameters"]["spatial.method"] == "resize"
     assert rgb["parameters"]["spatial.gt_resample"] == [0.5, 0.5]
@@ -874,14 +874,14 @@ def test_rgb_rays_and_points_3d_protocols(monkeypatch, tmp_path):
 
     rays = protocol(paths["pred_rays"])
     assert rays["task"] == "rays.directions"
-    assert set(rays["parameters"]) == EXPECTED_KEYS["rays"]
+    assert set(rays["parameters"]) == EXPECTED_KEYS["rays.directions"]
     assert rays["references"]["gt"]["dataset"]["split"] == "test"
     assert rays["references"]["calibration"]["dataset"]["scope"] == "calibration"
     assert rays["parameters"]["rays.rho_a.threshold_deg"] == 20.0
 
     points_3d = protocol(paths["pred_p3"])
     assert points_3d["task"] == "points3d.dense"
-    assert set(points_3d["parameters"]) == EXPECTED_KEYS["points3d"]
+    assert set(points_3d["parameters"]) == EXPECTED_KEYS["points3d.dense"]
     assert points_3d["references"]["gt"]["modality"] == "points_3d"
     assert points_3d["parameters"]["points3d.alignment.mode"] == "scale"
     assert points_3d["parameters"]["points3d.alignment.applied"] is True
@@ -919,7 +919,12 @@ def test_rgb_input_only_records_no_gt(monkeypatch, tmp_path):
     ])
     cli.main()
 
-    protocol = json.loads((pred / ".eval" / "eval.json").read_text())["protocol"]
+    saved = json.loads((pred / ".eval" / "eval.json").read_text())
+    protocol = saved["protocol"]
+    providers = saved["meta"]["eval_params"]["metric_set_providers"]
+    assert set(providers) == {"dehazing"}
+    assert providers["dehazing"]["kind"] == "builtin"
+    assert providers["dehazing"]["distribution"] == "euler-eval"
     assert_valid_protocol(protocol)
     assert set(protocol["references"]) == {"input"}
     assert protocol["references"]["input"]["dataset"]["id"] == "hazy_inputs"

@@ -17,7 +17,7 @@ validation exits with status `1` before any dataset is opened.
 | `--batch-size` | `int` | `16` | Batch size for metrics that support batching |
 | `--num-workers` | `int` | `4` | Number of data-loading workers |
 | `--verbose`, `-v` | flag | off | Enable verbose output |
-| `--domain` | `{dehazing}` | none | Add a domain-specific metric set to the core metrics; repeatable. `dehazing` requires the `[dehazing]` extra |
+| `--domain` | registered domains (`dehazing`, plus [installed ones](#installing-a-domain-from-your-own-package)) | none | Add a domain-specific metric set to the core metrics; repeatable. `dehazing` requires the `[dehazing]` extra |
 | `--skip-depth` | flag | off | Skip depth evaluation |
 | `--skip-rgb` | flag | off | Skip RGB evaluation |
 | `--skip-rays` | flag | off | Skip rays (spherical direction map) evaluation |
@@ -133,6 +133,64 @@ references](configuration.md#rgb-references)). They use the full prediction even
 being measured. MUSIQ and CLIP-IQA are computed with the optional `pyiqa`
 package (`pip install "euler-eval[dehazing]"`); without it, the run stops with
 a usage error before any dataset is opened. See [Metrics](metrics.md#dehazing-domain).
+
+### Installing a domain from your own package
+
+Domains come from one registry: the shipped ones (`dehazing`) and those other
+packages install through the suite's extension protocol, entry-point group
+`euler.metric_sets`. No pull request to euler-eval is needed:
+
+```toml
+# your package's pyproject.toml
+[project.entry-points."euler.metric_sets"]
+underwater = "my_lab.euler:UNDERWATER"
+```
+
+```python
+# my_lab/euler.py
+from euler_eval.metric_sets import MetricSet, NoReferenceRGBMetric
+
+UNDERWATER = MetricSet(
+    name="underwater",            # the entry-point name: --domain underwater
+    category="underwater",        # metrics land under rgb.eval.underwater
+    rgb_no_reference=(
+        NoReferenceRGBMetric(name="uciqe", display_name="UCIQE",
+                             is_higher_better=True, compute=my_uciqe),
+    ),
+)
+```
+
+The value is a `MetricSet` or a zero-argument callable returning one. After
+`pip install my-lab`, `--domain underwater` is available in every process of
+that environment. Shipped and installed sets go through the same checks
+(`metric_set_problems`): the set's `name` is the entry-point name, metric names
+are `[a-z0-9_]+` segments and do not repeat, `core` is not a domain. A shipped
+domain cannot be redefined (`shadows_builtin`), two packages offering one
+domain load neither (`conflict`), two selected domains may not report the
+same metric, and `--domain` names the reason when a selected domain was
+rejected. Results record each selected set's provider
+(`meta.eval_params.metric_set_providers`). `EULER_EXTENSIONS_STRICT=1` turns a
+rejected installed set into an error.
+
+## Capability report
+
+`euler_eval.capabilities.capability_report()` is registered in the suite's
+`euler.capabilities` group, so `euler-suite report` (euler-dataset-contract)
+and euler-view see what an environment's euler-eval can do,
+`evaluator_capability_report` 1.0:
+
+| Field | Holds |
+|---|---|
+| `contract`, `package` | `{"kind": "evaluator_capability_report", "version": "1.0"}`, `{"name": "euler-eval", "version"}` |
+| `tasks` | per task: `id`, `area`, `metric_namespace`, `prediction` and `gt` config keys, `vocabularies`, `primary_vocabulary` ([table](output.md#tasks-areas-and-modality-spellings)) |
+| `config_modalities` | every `datasets[]` / `gt` key: `role`, the `contract_key` and `representation` it is resolved with, and the contract's `modality_id`, `candidate_id`, `status`, `diagnostics` (`rays` is `unknown` to the contract today) |
+| `output_layout` | where results land and what a file holds, with its `version` (`meta.layout_version` of every results file) |
+| `domains` | every registered metric set with its metrics and `provider` (`builtin` or `entry_point` with distribution and version) |
+| `extension_group` | `{"group": "euler.metric_sets", "api_version"}` |
+| `dataset_contract` | installed euler-dataset-contract version and euler-eval's requirement on it |
+| `distributions` | the distribution extension's `schema_version` and `schema_id` |
+| `vocabularies` | each task vocabulary and whether it is registered (`tag`) |
+| `extension_problems` | rejected installed metric sets: `group`, `name`, `code`, `message`, `distributions` |
 
 ## What a run prints
 

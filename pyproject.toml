@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "euler-eval"
-version = "3.3.0"
+version = "3.4.0"
 description = "Evaluation toolkit for depth, RGB, ray and 3D point-map predictions"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -49,8 +49,11 @@ dependencies = [
     "tqdm>=4.62.0",
     "euler-loading>=2.36",
     "ds-crawler>=2.10",
-    "euler-metric-naming>=0.4",
+    "euler-metric-naming>=0.5.0",
     "euler-connector>=0.1",
+    # Modality resolution (config keys -> canonical ids) and the suite's
+    # extension protocol (euler.metric_sets).
+    "euler-dataset-contract>=0.23.0",
 ]
 
 [project.urls]
@@ -80,6 +83,10 @@ dev = [
 [project.scripts]
 euler-eval = "euler_eval.cli:main"
 "euler-eval.init" = "init_cache:main"
+
+# euler-suite report: what this installation can do (evaluator_capability_report).
+[project.entry-points."euler.capabilities"]
+euler-eval = "euler_eval.capabilities:capability_report"
 
 [tool.setuptools]
 py-modules = ["init_cache"]

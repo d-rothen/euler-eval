@@ -5,12 +5,11 @@ import re
 
 from euler_eval.cli import (
     _DEPTH_EVAL_DESCRIPTIONS,
+    _DEPTH_SPARSE,
     _RAYS_EVAL_AXES,
     _RAYS_EVAL_DESCRIPTIONS,
     _RGB_EVAL_DESCRIPTIONS,
     _SPARSE_DEPTH_EVAL_DESCRIPTIONS,
-    _SPARSE_DEPTH_METRIC_NAMESPACE,
-    _SPARSE_DEPTH_METRIC_ROOT,
     _clean_metric_tree,
     _clean_per_file_metrics,
     _depth_eval_axes,
@@ -18,9 +17,12 @@ from euler_eval.cli import (
     _package_metadata,
     _rgb_eval_axes,
     _sparse_depth_eval_axes,
-    _sparse_depth_metric_set_envelope,
+    _task_envelope,
     _wrap_depth_space_pfm_metrics,
 )
+
+_SPARSE_DEPTH_METRIC_ROOT = _DEPTH_SPARSE.area
+_SPARSE_DEPTH_METRIC_NAMESPACE = _DEPTH_SPARSE.namespace
 
 # Build base (non-benchmark) axis dicts for testing
 _DEPTH_EVAL_AXES = _depth_eval_axes()
@@ -417,19 +419,19 @@ class TestMetricDescriptions:
         ns = _EvalNamespace(
             producer="euler-eval",
             producer_version="1.7.0",
-            modalities=("sparse_depth",),
+            modalities=("depth",),
             axes=_SPARSE_DEPTH_EVAL_AXES,
             descriptions=_SPARSE_DEPTH_EVAL_DESCRIPTIONS,
         )
-        envelope = _sparse_depth_metric_set_envelope(ns, metadata={})
+        envelope = _task_envelope(_DEPTH_SPARSE, ns, metadata={})
 
-        assert envelope["metricNamespace"] == _SPARSE_DEPTH_METRIC_NAMESPACE
+        assert envelope["metricNamespace"] == "depth.eval"
         assert _METRIC_NAMESPACE_RE.fullmatch(envelope["metricNamespace"])
         assert envelope["axes"]["space"]["position"] == 0
         assert "rmse" in envelope["metricDescriptions"]
 
     def test_sparse_depth_metric_tree_matches_declared_namespace(self):
-        """Sparse-depth aggregate and per-file paths live under sparsedepth.eval."""
+        """Sparse-depth aggregate and per-file paths live under depth.eval."""
         metrics = {
             _SPARSE_DEPTH_METRIC_ROOT: {
                 "eval": {
@@ -462,7 +464,7 @@ class TestMetricDescriptions:
         )
 
         assert metric_names == [
-            "sparsedepth.eval.metric.standard.image_mean.absrel"
+            "depth.eval.metric.standard.image_mean.absrel"
         ]
         assert all(
             name.startswith(f"{_SPARSE_DEPTH_METRIC_NAMESPACE}.")

@@ -85,12 +85,12 @@ def _warm_domain_metrics() -> tuple[list[str], list[str], list[str]]:
     """
     import importlib.util
 
-    from euler_eval.metric_sets import DOMAIN_METRIC_SETS
+    from euler_eval.metric_sets import metric_set_registry
 
     warmed: list[str] = []
     skipped: list[str] = []
     failures: list[str] = []
-    for metric_set in DOMAIN_METRIC_SETS.values():
+    for metric_set in metric_set_registry().metric_sets.values():
         for metric in metric_set.rgb_no_reference:
             if metric.load is None:
                 continue

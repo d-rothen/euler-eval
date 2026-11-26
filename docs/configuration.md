@@ -18,8 +18,7 @@ to score against it, and optional experiment logging.
       "name": "model_a",
       "rgb":   { "path": "/data/model_a/rgb" },
       "depth": { "path": "/data/model_a/depth" },
-      "rays":  { "path": "/data/model_a/rays" },
-      "output_file": "/path/to/output/model_a_eval.json"
+      "rays":  { "path": "/data/model_a/rays" }
     },
     { "name": "model_b_depth_only", "depth": { "path": "/data/model_b/depth" } }
   ]
@@ -177,7 +176,7 @@ would be ambiguous.
 | `rays.path` | no\* | Predicted ray direction map dataset |
 | `points_3d.path` | no\* | Predicted per-pixel 3D point map `(H,W,3)` |
 | `spatial_alignment` | no | How this entry's predictions reached a resolution other than the GT's (and `gt.input_rgb`'s): `crop`, `resize` or `auto` (default: `--spatial-alignment`; `auto` follows a recorded `source_grid`); see [Resolution alignment](alignment.md#resolution-alignment) |
-| `output_file` | no | Custom results path for every modality of this entry, replacing the `.eval/` layout and `--eval-name` (default: `.eval/[<scope>/][split_<split>/]eval.json` in each prediction modality's dataset root; see [where results land](output.md#where-results-land)). With a [`splits`](#splits-section-optional) sweep it must contain `{split}` |
+| `output_file` | no | Custom results path of a single-modality entry, replacing the `.eval/` layout and `--eval-name` (default: `.eval/[<scope>/][split_<split>/]eval.json` in each prediction modality's dataset root; see [where results land](output.md#where-results-land)). Two evaluated modalities cannot share it: the run stops instead. With a [`splits`](#splits-section-optional) sweep it must contain `{split}` |
 
 \* At least one prediction modality must be present.
 
@@ -259,13 +258,18 @@ against a sparse pointcloud, e.g. raw LiDAR returns.
 The evaluator projects the sparse GT cloud into the prediction plane using
 `gt.intrinsics` and `gt.camera_extrinsics`, then computes pointwise depth
 metrics only at projected valid pixels. The resulting depth `eval.json` is an
-atomic `sparsedepth.eval` metric set; a depth prediction is not also unprojected
-and evaluated as `points_3d`.
+atomic `depth.eval` metric set of task `depth.sparse` (`meta.gt.modality` and
+`protocol.references.gt.modality` are `sparse_depth`); a depth prediction is not
+also unprojected and evaluated as `points_3d`.
 
-An explicit `datasets[].points_3d` prediction can be evaluated separately
-against the same sparse cloud. That evaluation uses the points-3D similarity
+An explicit `datasets[].points_3d` prediction is evaluated against the same
+sparse cloud (`points3d.sparse`). That evaluation uses the points-3D similarity
 gauge, writes an atomic `points3d.eval` metric set to the point-map
-prediction's results file, and is controlled by `--skip-points-3d`. If a dataset
+prediction's results file, and is controlled by `--skip-points-3d`. With
+`gt.sparse_depth`, neither dense evaluation runs, also when `gt.depth` is
+configured (e.g. for RGB depth bins), so a point map is scored once, against
+the cloud; `gt.points_3d` together with `gt.sparse_depth` is a configuration
+error. If a dataset
 provides both depth and `points_3d`, each prediction modality gets its own
 results file, also when both live in one archive under separate scopes (see
 [where results land](output.md#where-results-land)).

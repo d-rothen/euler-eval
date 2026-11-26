@@ -7,7 +7,7 @@ package release. They are intended for both Python and TypeScript importer tests
 | File | Expected acceptance and behavior |
 |---|---|
 | `counts-depth.eval.json` | Scalar + histogram depth metrics, native/metric definitions, shared edges, three per-file entries |
-| `counts-sparsedepth.eval.json` | Same contract under `sparsedepth.eval` |
+| `counts-depth-sparse.eval.json` | Same contract for a sparse-GT depth evaluation (`depth.eval`, sparse-depth axes) |
 | `counts-points3d.eval.json` | `rmse3d` and Euclidean error under `points3d.eval`; both dense and sparse point-map evaluators use this wire namespace |
 | `histogram-only.eval.json` | No scalar rows; import must still create a metric set, store distributions and make the split discoverable |
 | `per-file-only.eval.json` | No aggregate metrics; retain hierarchical file IDs and make the split discoverable |

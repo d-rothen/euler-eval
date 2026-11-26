@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import copy
 import math
-import sys
 import unicodedata
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Optional, Sequence
@@ -53,10 +52,10 @@ from .config_paths import (
     read_dataset_head,
     resolve_gt_segmentation_path,
 )
+from .modalities import Task, task as task_spec
 
 __all__ = [
     "DEPTH_AXIS_ROLES",
-    "DEPTH_VOCABULARIES",
     "ID_SCHEME",
     "ITEM_ID_SEPARATOR",
     "POLICIES",
@@ -103,9 +102,6 @@ POLICIES = {
     "rgb.input.alignment_policy": "follow_gt",
 }
 
-#: Vocabularies whose terms a dense or sparse depth protocol uses.
-DEPTH_VOCABULARIES = ("euler.core", "euler.sky", "euler.depth")
-
 #: Depth metricSet axis name -> contract axis role (``(role, stratification)``).
 DEPTH_AXIS_ROLES = {
     "space": "space",
@@ -119,15 +115,6 @@ DEPTH_AXIS_ROLES = {
 #: ``depth_binned_photometric`` metrics (near ``(0, 1]``, mid ``(1, 5]``,
 #: far ``> 5`` m).
 RGB_DEPTH_BIN_EDGES_M = (1.0, 5.0)
-
-#: Vocabulary whose metric terms a namespace root's base metrics are.
-_PRIMARY_VOCABULARY = {
-    "depth": "euler.depth",
-    "sparsedepth": "euler.depth",
-    "rgb": "euler.rgb",
-    "rays": "euler.rays",
-    "points3d": "euler.points3d",
-}
 
 #: Keys of a dataset head that vary between copies of the same data.
 _VOLATILE_HEAD_KEYS = frozenset(
@@ -727,15 +714,17 @@ def _fallback_definition(root: str, base: str, description: Any, per_item: bool)
 def _add_metrics(
     builder: ProtocolBuilder,
     *,
-    namespace: str,
+    task: Task,
+    extra_vocabularies: Sequence[str] = (),
     metric_set: Mapping[str, Any],
     aggregate: Iterable[str],
     per_item: Iterable[str],
     reduction_axes: Sequence[str],
 ) -> None:
     declarations = _declarations(metric_set)
-    root = namespace.split(".", 1)[0]
-    primary = load_vocabulary(_PRIMARY_VOCABULARY.get(root, "euler.core"))
+    namespace, root = task.namespace, task.area
+    defining = [load_vocabulary(task.primary_vocabulary)]
+    defining += [load_vocabulary(vid) for vid in extra_vocabularies]
     core = load_vocabulary("euler.core")
     descriptions = metric_set.get("metricDescriptions") or {}
     per_item = set(per_item)
@@ -744,22 +733,21 @@ def _add_metrics(
     for name in sorted(set(aggregate) | per_item):
         try:
             parsed = decompose(name, namespace, declarations)
-        except (ValueError, TypeError):
-            print(
-                f"Warning: protocol: metric {name!r} does not decompose under "
-                f"{namespace!r}; it gets no definition.",
-                file=sys.stderr,
-            )
-            continue
+        except (ValueError, TypeError) as exc:
+            raise ValueError(
+                f"metric {name!r} does not decompose under {namespace!r} and the "
+                f"declared axes, so it cannot be defined: {exc}"
+            ) from exc
         bases[parsed.metric] = bases.get(parsed.metric, False) or name in per_item
         for axis in reduction_axes:
             value = parsed.axes.get(axis)
             if value is not None:
                 reducers.add(value)
     for base in sorted(bases):
-        term = primary.metrics.get(base)
-        if term is not None:
-            builder.metric(base, {**copy.deepcopy(term), "vocabulary": primary.tag})
+        vocabulary = next((item for item in defining if base in item.metrics), None)
+        if vocabulary is not None:
+            term = vocabulary.metrics[base]
+            builder.metric(base, {**copy.deepcopy(term), "vocabulary": vocabulary.tag})
             continue
         builder.metric(
             base, _fallback_definition(root, base, descriptions.get(base), bases[base])
@@ -775,7 +763,7 @@ def _add_metrics(
 def build_protocol(
     *,
     task: str,
-    vocabularies: Sequence[str],
+    extra_vocabularies: Sequence[str] = (),
     eval_json: Mapping[str, Any],
     references: Mapping[str, Reference],
     parameters: Mapping[str, Any],
@@ -789,8 +777,12 @@ def build_protocol(
     """Return the v2 ``protocol`` block of one modality's ``eval.json``.
 
     Args:
-        task: ``protocol.task`` (``depth.dense``, ``rgb.restoration``, …).
-        vocabularies: Vocabulary ids whose terms the block may use by key.
+        task: ``protocol.task`` (``depth.dense``, ``rgb.restoration``, …), a
+            :data:`euler_eval.modalities.TASKS` id; it fixes the vocabularies
+            the block takes terms from and the metric namespace.
+        extra_vocabularies: Vocabularies of the selected domain metric sets
+            (``MetricSet.vocabulary``): their metric terms define the domain
+            metrics that the task's primary vocabulary does not.
         eval_json: The results file being written: its ``metricSet``, metric
             tree and ``per_file_metrics`` (ids and metric names are read
             from it).
@@ -829,7 +821,7 @@ def build_protocol(
     }
     return protocol_block(
         task=task,
-        vocabularies=vocabularies,
+        extra_vocabularies=extra_vocabularies,
         metric_set=eval_json.get("metricSet") or {},
         references=references,
         parameters=parameters,
@@ -848,7 +840,7 @@ def build_protocol(
 def protocol_block(
     *,
     task: str,
-    vocabularies: Sequence[str],
+    extra_vocabularies: Sequence[str] = (),
     metric_set: Mapping[str, Any],
     references: Mapping[str, Reference],
     parameters: Mapping[str, Any],
@@ -872,8 +864,15 @@ def protocol_block(
     snapshotted without a value (the keys an in-training validation pass
     records, ``docs/training.md`` of euler-metric-naming).
     """
+    spec = task_spec(task)
     namespace = metric_set.get("metricNamespace")
-    builder = ProtocolBuilder(task, vocabularies)
+    if namespace != spec.namespace:
+        raise ValueError(
+            f"task {spec.id!r} writes its metrics under {spec.namespace!r}, but "
+            f"the metricSet declares {namespace!r}"
+        )
+    extra = tuple(vid for vid in extra_vocabularies if vid not in spec.vocabularies)
+    builder = ProtocolBuilder(spec.id, (*spec.vocabularies, *extra))
 
     for role, reference in references.items():
         builder.reference(role, **reference.builder_kwargs())
@@ -904,15 +903,15 @@ def protocol_block(
         if role == "reduction":
             reduction_axes.append(name)
 
-    if isinstance(namespace, str):
-        _add_metrics(
-            builder,
-            namespace=namespace,
-            metric_set=metric_set,
-            aggregate=aggregate_names,
-            per_item=set(per_item_names),
-            reduction_axes=reduction_axes,
-        )
+    _add_metrics(
+        builder,
+        task=spec,
+        extra_vocabularies=extra,
+        metric_set=metric_set,
+        aggregate=aggregate_names,
+        per_item=set(per_item_names),
+        reduction_axes=reduction_axes,
+    )
     for name, values in (series or {}).items():
         builder.series(name, values)
     return builder.build()

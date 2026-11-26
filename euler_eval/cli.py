@@ -54,21 +54,20 @@ from .evaluate import (
     evaluate_sparse_depth_samples,
 )
 from .metric_sets import (
-    DOMAIN_METRIC_SETS,
+    MetricSet,
     available_domains,
     check_metric_set_requirements,
     metric_set_package_versions,
     resolve_metric_sets,
     selected_domain_categories,
 )
+from .modalities import CONFIG_KEYS, TASKS, Task, config_keys
 
 # The eval namespace, the depth axes and descriptions live in .naming (shared
 # with in-training validation sets); the private names stay for this module.
 from .naming import (
     _DEPTH_EVAL_DESCRIPTIONS,
     _SPARSE_DEPTH_EVAL_DESCRIPTIONS,
-    _SPARSE_DEPTH_METRIC_NAMESPACE,
-    _SPARSE_DEPTH_METRIC_ROOT,
     _depth_eval_axes,
     _distribution_category,
     _EvalNamespace,
@@ -76,7 +75,6 @@ from .naming import (
 )
 from .protocol import (
     DEPTH_AXIS_ROLES,
-    DEPTH_VOCABULARIES,
     POLICIES,
     RGB_DEPTH_BIN_EDGES_M,
     build_protocol,
@@ -116,8 +114,8 @@ try:
 except ImportError:
     _euler_train = None
 
-from euler_metric_naming import AxisDeclaration, MetricDescription
 from euler_connector import progress as euler_progress
+from euler_metric_naming import AxisDeclaration, MetricDescription
 
 # ── Axis declarations ───────────────────────────────────────────────────────
 
@@ -235,7 +233,12 @@ def _points_3d_eval_axes(*, distributions: bool = False) -> dict[str, AxisDeclar
     }
 
 
-_PRED_DEPTH_KEYS = ("depth", "relative_depth", "affine_depth")
+#: The prediction keys of depth data (``depth``, ``relative_depth``, ``affine_depth``).
+_PRED_DEPTH_KEYS = tuple(
+    entry.key
+    for entry in CONFIG_KEYS
+    if entry.section == "datasets" and entry.persisted_key == "depth"
+)
 
 #: Prediction modalities an experiment's ``modalities`` may list, and the
 #: ``datasets[]`` keys each one covers. GT inputs are not selected this way:
@@ -251,18 +254,14 @@ _EXPERIMENT_MODALITIES = {
 _MODALITY_OF_CONFIG_KEY = {
     key: name for name, keys in _EXPERIMENT_MODALITIES.items() for key in keys
 }
-_GT_ONLY_KEYS = (
-    "sparse_depth",
-    "input_rgb",
-    *GT_SEGMENTATION_KEYS,
-    "calibration",
-    "intrinsics",
-    "camera_extrinsics",
-    "lidar_extrinsics",
-)
 #: Every ``gt`` key that configures an input, as ``experiments[].gt_modalities``
-#: may list them. Other ``gt`` keys, such as ``name``, are always kept.
-_GT_INPUT_KEYS = ("rgb", "depth", "rays", "points_3d", *_GT_ONLY_KEYS)
+#: may list them (``euler_eval.modalities.CONFIG_KEYS``). Other ``gt`` keys,
+#: such as ``name``, are always kept.
+_GT_INPUT_KEYS = config_keys("gt")
+#: GT inputs that are not also a prediction modality.
+_GT_ONLY_KEYS = tuple(
+    key for key in _GT_INPUT_KEYS if key not in config_keys("datasets")
+)
 #: The GT inputs that can score each prediction modality.
 _GT_FOR_PREDICTION = {
     "depth": ("depth", "sparse_depth"),
@@ -271,11 +270,14 @@ _GT_FOR_PREDICTION = {
     "points_3d": ("points_3d", "depth", "sparse_depth"),
 }
 
-# points_3d serializes under a wire-safe root (no underscore) so flattened
-# metric paths satisfy the stricter first-segment namespace rule, mirroring
-# the sparse-depth handling above.
-_POINTS_3D_METRIC_ROOT = "points3d"
-_POINTS_3D_METRIC_NAMESPACE = f"{_POINTS_3D_METRIC_ROOT}.eval"
+# The evaluations of this module (euler_eval.modalities.TASKS): each writes
+# its metrics under ``<task.area>.eval`` and is told apart by ``task.id``.
+_DEPTH_DENSE = TASKS["depth.dense"]
+_DEPTH_SPARSE = TASKS["depth.sparse"]
+_RGB = TASKS["rgb.restoration"]
+_RAYS = TASKS["rays.directions"]
+_POINTS_3D_DENSE = TASKS["points3d.dense"]
+_POINTS_3D_SPARSE = TASKS["points3d.sparse"]
 
 # ── Metric descriptions ─────────────────────────────────────────────────────
 # Keys are *base metric names* (after stripping namespace + axes).
@@ -325,23 +327,31 @@ _RGB_EVAL_DESCRIPTIONS = {
     "mae": MetricDescription(is_higher_better=False, display_name="MAE"),
     "mse": MetricDescription(is_higher_better=False, display_name="MSE"),
 }
-for _metric_set in DOMAIN_METRIC_SETS.values():
-    for _metric in _metric_set.rgb_no_reference:
-        _RGB_EVAL_DESCRIPTIONS[_metric.name] = MetricDescription(
-            is_higher_better=_metric.is_higher_better,
-            min_value=_metric.min_value,
-            max_value=_metric.max_value,
-            display_name=_metric.display_name,
-        )
-    for _metric in _metric_set.rgb_input_reference:
-        for _output in _metric.outputs:
-            _RGB_EVAL_DESCRIPTIONS[_output.name] = MetricDescription(
-                is_higher_better=_output.is_higher_better,
-                scale=_output.scale,
-                min_value=_output.min_value,
-                max_value=_output.max_value,
-                display_name=_output.display_name,
+
+
+def _rgb_eval_descriptions(
+    metric_sets: tuple[MetricSet, ...] = (),
+) -> dict[str, MetricDescription]:
+    """RGB descriptions: the core ones plus those of the selected domain sets."""
+    descriptions = dict(_RGB_EVAL_DESCRIPTIONS)
+    for metric_set in metric_sets:
+        for metric in metric_set.rgb_no_reference:
+            descriptions[metric.name] = MetricDescription(
+                is_higher_better=metric.is_higher_better,
+                min_value=metric.min_value,
+                max_value=metric.max_value,
+                display_name=metric.display_name,
             )
+        for metric in metric_set.rgb_input_reference:
+            for output in metric.outputs:
+                descriptions[output.name] = MetricDescription(
+                    is_higher_better=output.is_higher_better,
+                    scale=output.scale,
+                    min_value=output.min_value,
+                    max_value=output.max_value,
+                    display_name=output.display_name,
+                )
+    return descriptions
 
 _RAYS_EVAL_DESCRIPTIONS = {
     "rho_a.mean": MetricDescription(
@@ -569,13 +579,6 @@ def _resolve_distribution_config(value, args) -> DistributionConfig | None:
 #: Result keys of the evaluators that are bookkeeping, not printed metrics.
 _NOT_PRINTED = ("per_file_metrics", "spatial_info", "item_statistics", "depth_cap")
 
-_DEPTH_VOCABULARIES = DEPTH_VOCABULARIES
-_RGB_VOCABULARIES = ("euler.core", "euler.sky", "euler.rgb", "euler.depth")
-_RAYS_VOCABULARIES = ("euler.core", "euler.rays")
-_POINTS_3D_VOCABULARIES = (
-    "euler.core", "euler.sky", "euler.depth", "euler.rays", "euler.points3d",
-)
-
 #: metricSet axis name -> contract axis role (``(role, stratification)``).
 _DEPTH_AXIS_ROLES = DEPTH_AXIS_ROLES
 _RGB_AXIS_ROLES = {"category": "family", "bin": ("stratum", "depth.gt_range")}
@@ -626,23 +629,42 @@ def _depth_parameters(args, space_info: dict, *, conversion: str) -> dict:
 _spatial_parameters = spatial_parameters
 
 
-def _protocol(save: dict, label: str, **kwargs) -> dict:
-    """The v2 ``protocol`` block of *save*, never failing the evaluation.
+class ProtocolBuildError(RuntimeError):
+    """The protocol block of a task's results could not be built.
 
-    A block that violates the contract is a bug of euler-eval; the metrics are
-    still written, with a block that records only the schema version, so
-    every consumer reports the evaluation as not comparable.
+    Results without a valid protocol block cannot be compared with anything,
+    so the evaluation stops instead of writing them.
+    """
+
+
+def _protocol(save: dict, task: Task, **kwargs) -> dict:
+    """The v2 ``protocol`` block of *task*'s results *save*.
+
+    Raises:
+        ProtocolBuildError: When the block cannot be built or violates the
+            contract (a bug of euler-eval or of an installed metric set).
     """
     try:
-        return build_protocol(eval_json=save, **kwargs)
-    except Exception as exc:  # pragma: no cover - defensive
-        print(
-            f"Warning: could not build the {label} protocol block ({exc}); "
-            "the results are written without one and are not comparable.",
-            file=sys.stderr,
+        return build_protocol(
+            eval_json=save, task=task.id, **kwargs
         )
-        traceback.print_exc()
-        return {"schemaVersion": "2.0", "parameters": {}}
+    except Exception as exc:
+        raise ProtocolBuildError(
+            f"Could not build the protocol block of the {task.id} results "
+            f"({type(exc).__name__}: {exc}). Nothing was written for {task.id}: "
+            "results without a protocol cannot be compared. This is a bug of "
+            "euler-eval or of an installed metric set; please report it with "
+            "the traceback above."
+        ) from exc
+
+
+def _task_envelope(
+    task: Task, namespace: _EvalNamespace, *, metadata: dict | None = None
+) -> dict:
+    """The metricSet envelope of *task*'s results (namespace ``<area>.eval``)."""
+    envelope = namespace.metric_set_envelope(task.prediction, metadata=metadata)
+    envelope["metricNamespace"] = task.namespace
+    return envelope
 
 
 def _get_version() -> str:
@@ -669,28 +691,6 @@ def _log_package_metadata() -> dict:
     metadata = _package_metadata()
     print(f"Evaluation package: {json.dumps(metadata, sort_keys=True)}")
     return metadata
-
-
-def _sparse_depth_metric_set_envelope(
-    namespace: _EvalNamespace,
-    *,
-    metadata: dict | None = None,
-) -> dict:
-    """Return the sparse-depth metricSet envelope with a compliant namespace."""
-    envelope = namespace.metric_set_envelope("sparse_depth", metadata=metadata)
-    envelope["metricNamespace"] = _SPARSE_DEPTH_METRIC_NAMESPACE
-    return envelope
-
-
-def _points_3d_metric_set_envelope(
-    namespace: _EvalNamespace,
-    *,
-    metadata: dict | None = None,
-) -> dict:
-    """Return the points_3d metricSet envelope with a compliant namespace."""
-    envelope = namespace.metric_set_envelope("points_3d", metadata=metadata)
-    envelope["metricNamespace"] = _POINTS_3D_METRIC_NAMESPACE
-    return envelope
 
 
 def _clean_metric_tree(
@@ -949,6 +949,13 @@ def validate_gt_config(gt: dict) -> None:
         raise ValueError(
             "gt.sparse_depth requires gt.intrinsics.path and "
             "gt.camera_extrinsics.path for pointcloud projection"
+        )
+    if has_sparse_depth and has_points_3d:
+        raise ValueError(
+            "gt.sparse_depth and gt.points_3d are both point GT: with "
+            "gt.sparse_depth, a points_3d prediction is scored against the cloud "
+            "(points3d.sparse), so gt.points_3d would never be read. Configure "
+            "one of them."
         )
 
     _gt_segmentation_entry(gt)
@@ -1312,6 +1319,62 @@ def default_eval_path(
     return eval_dir / f"{eval_name}.json"
 
 
+def results_path(
+    dataset_config: dict,
+    modality: str,
+    *,
+    eval_name: str = DEFAULT_EVAL_NAME,
+    split: str | None = None,
+) -> Path:
+    """Where the results of one prediction modality of an entry are written.
+
+    A dataset's explicit ``output_file`` takes precedence over the layout;
+    otherwise ``<eval_name>.json`` in the modality's ``.eval/`` folder (see
+    :func:`default_eval_path`). ``"depth"`` names whichever depth key
+    (``depth``, ``relative_depth``, ``affine_depth``) the entry configures.
+    ``split`` is the split a config ``splits`` sweep evaluated: results go to
+    ``split_<split>/`` and it fills ``{split}`` in ``output_file``.
+
+    Raises:
+        ValueError: When the entry configures no path for *modality* and no
+            ``output_file``: there is no place the results belong.
+    """
+    output_file = split_output_file(dataset_config.get("output_file"), split)
+    if output_file is not None:
+        return Path(output_file)
+    key = modality
+    if key == "depth" and "depth" not in dataset_config:
+        key, _ = _prediction_depth_entry(dataset_config)
+    entry = dataset_config.get(key) if key is not None else None
+    if not (isinstance(entry, dict) and "path" in entry):
+        raise ValueError(
+            f"dataset {dataset_config.get('name')!r} has no {modality!r} path and "
+            f"no output_file, so its {modality} results have no location"
+        )
+    return default_eval_path(
+        entry["path"],
+        modality_key=key,
+        split=split if split is not None else entry.get("split"),
+        eval_name=eval_name,
+    )
+
+
+def write_results(results: dict, output_file: Path) -> Path:
+    """Write *results* to *output_file*, into a ``.zip`` when the path passes one.
+
+    Inside :func:`~euler_eval.zip_results.batched_zip_writes` a zip write
+    waits for the batch's end, which writes each archive once.
+    """
+    zip_path, internal_name = _find_zip_ancestor(output_file)
+    if zip_path is not None and internal_name:
+        save_json_to_zip(zip_path, internal_name, results)
+    else:
+        output_file.parent.mkdir(parents=True, exist_ok=True)
+        with open(output_file, "w") as f:
+            json.dump(results, f, indent=2)
+    return output_file
+
+
 def save_results(
     results: dict,
     dataset_config: dict,
@@ -1320,72 +1383,32 @@ def save_results(
     eval_name: str = DEFAULT_EVAL_NAME,
     split: str | None = None,
 ) -> Path:
-    """Save results to output file.
+    """Write *results* to :func:`results_path` and return the path.
 
-    Handles both plain directories and zip archives.  When the resolved
-    output path passes through a ``.zip`` file the results are written
-    into the archive instead of onto the filesystem. Inside
-    :func:`~euler_eval.zip_results.batched_zip_writes` that write waits for
-    the batch's end, which writes each archive once.
+    *modality* may be left out when the entry configures exactly one
+    prediction modality (or an ``output_file``).
 
-    Args:
-        results: Results dictionary.
-        dataset_config: Dataset configuration entry.
-        modality: When set, save to this specific modality's path
-            (e.g. ``"depth"`` or ``"rgb"``).  Falls back to the first
-            available modality path when *None*.
-        eval_name: Evaluation name (``--eval-name``); results are written
-            as ``<eval_name>.json`` in the dataset's ``.eval/`` layout, see
-            :func:`default_eval_path`.  A dataset's explicit ``output_file``
-            takes precedence over the whole layout.
-        split: The split a config ``splits`` sweep evaluated: results go to
-            ``split_<split>/`` (the prediction itself selects no split in a
-            sweep), and it fills ``{split}`` in ``output_file``.
-
-    Returns:
-        Path where results were saved.
+    Raises:
+        ValueError: When *modality* is left out but the entry configures
+            several prediction modalities, or the results have no location.
     """
-    output_file = split_output_file(dataset_config.get("output_file"), split)
-    if output_file is None:
-        selected_modality = modality
-        if selected_modality == "depth" and "depth" not in dataset_config:
-            selected_modality, _ = _prediction_depth_entry(dataset_config)
-        if not (
-            selected_modality is not None
-            and selected_modality in dataset_config
-            and "path" in dataset_config[selected_modality]
-        ):
-            # Default: save alongside first available modality path
-            selected_modality = next(
-                (
-                    mod
-                    for mod in (*_PRED_DEPTH_KEYS, "rgb", "rays")
-                    if mod in dataset_config and "path" in dataset_config[mod]
-                ),
-                None,
+    if modality is None:
+        configured = [
+            key
+            for key in config_keys("datasets", role="prediction")
+            if isinstance(dataset_config.get(key), dict)
+            and "path" in dataset_config[key]
+        ]
+        if len(configured) > 1 and dataset_config.get("output_file") is None:
+            raise ValueError(
+                f"dataset {dataset_config.get('name')!r} configures "
+                f"{', '.join(configured)}; say whose results these are (modality=...)"
             )
-        if selected_modality is not None:
-            entry = dataset_config[selected_modality]
-            output_file = default_eval_path(
-                entry["path"],
-                modality_key=selected_modality,
-                split=split if split is not None else entry.get("split"),
-                eval_name=eval_name,
-            )
-        else:
-            output_file = Path(f"{eval_name}.json")
-    else:
-        output_file = Path(output_file)
-
-    zip_path, internal_name = _find_zip_ancestor(output_file)
-    if zip_path is not None and internal_name:
-        save_json_to_zip(zip_path, internal_name, results)
-    else:
-        output_file.parent.mkdir(parents=True, exist_ok=True)
-        with open(output_file, "w") as f:
-            json.dump(results, f, indent=2)
-
-    return output_file
+        modality = configured[0] if configured else "depth"
+    return write_results(
+        results,
+        results_path(dataset_config, modality, eval_name=eval_name, split=split),
+    )
 
 
 def _print_saved(label: str, path: Path) -> None:
@@ -2387,8 +2410,9 @@ def _evaluate(
                 descriptions=depth_descriptions,
             )
             depth_save = {
-                "metricSet": depth_ns.metric_set_envelope(
-                    "depth",
+                "metricSet": _task_envelope(
+                    _DEPTH_DENSE,
+                    depth_ns,
                     metadata={
                         **_distribution_metadata(depth_results),
                         "input_space_detected": space_info.get(
@@ -2410,9 +2434,10 @@ def _evaluate(
                 "meta": _clean_metric_tree({
                     "version": _get_version(),
                     "eval_name": args.eval_name,
-                    "modality": "depth",
+                    **_DEPTH_DENSE.meta(),
                     "device": args.device,
                     "gt": {
+                        **_DEPTH_DENSE.gt_meta(),
                         "path": gt_depth_path,
                         "split": gt_depth_split,
                         "dimensions": depth_spatial.get("gt_dimensions"),
@@ -2539,9 +2564,7 @@ def _evaluate(
             ])
             depth_save["protocol"] = _protocol(
                 depth_save,
-                "depth",
-                task="depth.dense",
-                vocabularies=_DEPTH_VOCABULARIES,
+                _DEPTH_DENSE,
                 references=depth_references,
                 parameters={
                     **_depth_parameters(
@@ -2694,12 +2717,13 @@ def _evaluate(
             sparse_depth_ns = _EvalNamespace(
                 producer="euler-eval",
                 producer_version=_get_version(),
-                modalities=("sparse_depth",),
+                modalities=(_DEPTH_SPARSE.prediction,),
                 axes=sparse_depth_axes,
                 descriptions=sparse_depth_descriptions,
             )
             depth_save = {
-                "metricSet": _sparse_depth_metric_set_envelope(
+                "metricSet": _task_envelope(
+                    _DEPTH_SPARSE,
                     sparse_depth_ns,
                     metadata={
                         **_distribution_metadata(sparse_depth_results),
@@ -2722,9 +2746,10 @@ def _evaluate(
                 "meta": _clean_metric_tree({
                     "version": _get_version(),
                     "eval_name": args.eval_name,
-                    "modality": "sparse_depth",
+                    **_DEPTH_SPARSE.meta(),
                     "device": args.device,
                     "gt": {
+                        **_DEPTH_SPARSE.gt_meta(),
                         "path": gt_sparse_depth_path,
                         "split": gt_sparse_depth_split,
                         "representation": "point_cloud",
@@ -2782,7 +2807,7 @@ def _evaluate(
                         ),
                     },
                 }),
-                _SPARSE_DEPTH_METRIC_ROOT: {"eval": {}},
+                _DEPTH_SPARSE.area: {"eval": {}},
             }
             for space_name, result_key in (
                 ("native", "sparse_depth_native"),
@@ -2790,23 +2815,23 @@ def _evaluate(
             ):
                 branch = sparse_depth_results.get(result_key)
                 if branch is not None:
-                    depth_save[_SPARSE_DEPTH_METRIC_ROOT]["eval"][space_name] = (
+                    depth_save[_DEPTH_SPARSE.area]["eval"][space_name] = (
                         _clean_metric_tree(branch)
                     )
             if sky_tree:
-                depth_save[_SPARSE_DEPTH_METRIC_ROOT]["eval"][
+                depth_save[_DEPTH_SPARSE.area]["eval"][
                     _SKY_SEGMENTATION_CATEGORY
                 ] = sky_tree
 
             sparse_depth_benchmark = sparse_depth_results.get("sparse_depth_benchmark")
             if sparse_depth_benchmark is not None:
                 for space_name in ("native", "metric"):
-                    if space_name not in depth_save[_SPARSE_DEPTH_METRIC_ROOT]["eval"]:
+                    if space_name not in depth_save[_DEPTH_SPARSE.area]["eval"]:
                         continue
                     space_benchmark = sparse_depth_benchmark.get(space_name)
                     if space_benchmark is None:
                         continue
-                    target = depth_save[_SPARSE_DEPTH_METRIC_ROOT]["eval"][space_name]
+                    target = depth_save[_DEPTH_SPARSE.area]["eval"][space_name]
                     for bn in ("all", "near", "mid", "far"):
                         bin_summary = space_benchmark.get(bn, {})
                         for category, metrics in bin_summary.items():
@@ -2844,7 +2869,7 @@ def _evaluate(
                         sparse_depth_pfm,
                         lambda m: _wrap_depth_space_pfm_metrics(
                             m,
-                            metric_root=_SPARSE_DEPTH_METRIC_ROOT,
+                            metric_root=_DEPTH_SPARSE.area,
                             canonical_key="sparse_depth",
                             canonical_space=canonical_space,
                         ),
@@ -2869,9 +2894,7 @@ def _evaluate(
             )
             depth_save["protocol"] = _protocol(
                 depth_save,
-                "sparse depth",
-                task="depth.sparse",
-                vocabularies=_DEPTH_VOCABULARIES,
+                _DEPTH_SPARSE,
                 references=sparse_references,
                 parameters={
                     **_depth_parameters(
@@ -2910,7 +2933,7 @@ def _evaluate(
                 accounting=pairing_accounting(sparse_depth_dataset),
                 item_statistics=_qualified_statistics(
                     sparse_depth_results.get("item_statistics"),
-                    _SPARSE_DEPTH_METRIC_NAMESPACE,
+                    _DEPTH_SPARSE.namespace,
                 ),
                 unit="image",
             )
@@ -3032,11 +3055,12 @@ def _evaluate(
                     domains=args.domains,
                     full_reference=rgb_full_reference,
                 ),
-                descriptions=_RGB_EVAL_DESCRIPTIONS,
+                descriptions=_rgb_eval_descriptions(selected_metric_sets),
             )
             rgb_save = {
-                "metricSet": rgb_ns.metric_set_envelope(
-                    "rgb",
+                "metricSet": _task_envelope(
+                    _RGB,
+                    rgb_ns,
                     metadata={
                         "metric_sets": [
                             metric_set.name for metric_set in selected_metric_sets
@@ -3048,9 +3072,10 @@ def _evaluate(
                 "meta": _clean_metric_tree({
                     "version": _get_version(),
                     "eval_name": args.eval_name,
-                    "modality": "rgb",
+                    **_RGB.meta(),
                     "device": args.device,
                     "gt": {
+                        **_RGB.gt_meta("rgb" if rgb_full_reference else "input_rgb"),
                         "path": gt_rgb_path,
                         "split": gt_rgb_split,
                         "dimensions": rgb_spatial.get("gt_dimensions"),
@@ -3088,6 +3113,11 @@ def _evaluate(
                         "metric_set_packages": metric_set_package_versions(
                             selected_metric_sets
                         ),
+                        "metric_set_providers": {
+                            metric_set.name: dict(metric_set.provider)
+                            for metric_set in selected_metric_sets
+                            if metric_set.provider is not None
+                        },
                         "batch_size": args.batch_size,
                         "num_workers": args.num_workers,
                         "benchmark_depth_range": (
@@ -3189,9 +3219,12 @@ def _evaluate(
                 )
             rgb_save["protocol"] = _protocol(
                 rgb_save,
-                "RGB",
-                task="rgb.restoration",
-                vocabularies=_RGB_VOCABULARIES,
+                _RGB,
+                extra_vocabularies=[
+                    metric_set.vocabulary
+                    for metric_set in selected_metric_sets
+                    if metric_set.vocabulary is not None
+                ],
                 references=rgb_references,
                 parameters=rgb_parameters,
                 observations={
@@ -3270,8 +3303,9 @@ def _evaluate(
                 descriptions=_RAYS_EVAL_DESCRIPTIONS,
             )
             rays_save = {
-                "metricSet": rays_ns.metric_set_envelope(
-                    "rays",
+                "metricSet": _task_envelope(
+                    _RAYS,
+                    rays_ns,
                     metadata={
                         "fov_domain": rays_dataset_info.get("fov_domain"),
                         "threshold_deg": rays_dataset_info.get("threshold_deg"),
@@ -3282,9 +3316,10 @@ def _evaluate(
                 "meta": _clean_metric_tree({
                     "version": _get_version(),
                     "eval_name": args.eval_name,
-                    "modality": "rays",
+                    **_RAYS.meta(),
                     "device": args.device,
                     "gt": {
+                        **_RAYS.gt_meta(),
                         "path": gt_rays_path,
                         "split": gt_rays_split,
                         "dimensions": rays_spatial.get("gt_dimensions"),
@@ -3325,9 +3360,7 @@ def _evaluate(
 
             rays_save["protocol"] = _protocol(
                 rays_save,
-                "rays",
-                task="rays.directions",
-                vocabularies=_RAYS_VOCABULARIES,
+                _RAYS,
                 references=read_references(rays_dataset, [
                     _reference_input("gt", "rays", gt_rays_path, gt_rays_split, "gt"),
                     _reference_input(
@@ -3375,6 +3408,7 @@ def _evaluate(
         if (
             has_points_3d
             and not args.skip_points_3d
+            and not gt_sparse_depth_path  # scored against the cloud below
             and (gt_points_3d_path or p3d_gt_synth)
         ):
             pred_points_3d_path = dataset_config["points_3d"]["path"]
@@ -3454,7 +3488,8 @@ def _evaluate(
                 ),
             )
             points_3d_save = {
-                "metricSet": _points_3d_metric_set_envelope(
+                "metricSet": _task_envelope(
+                    _POINTS_3D_DENSE,
                     points_3d_ns,
                     metadata={
                         **_distribution_metadata(points_3d_results),
@@ -3480,9 +3515,10 @@ def _evaluate(
                 "meta": _clean_metric_tree({
                     "version": _get_version(),
                     "eval_name": args.eval_name,
-                    "modality": "points_3d",
+                    **_POINTS_3D_DENSE.meta(),
                     "device": args.device,
                     "gt": {
+                        **_POINTS_3D_DENSE.gt_meta("depth" if p3d_gt_is_depth else None),
                         "path": p3d_gt_path,
                         "split": p3d_gt_split,
                         "synthesized_from_depth": p3d_gt_is_depth,
@@ -3586,9 +3622,7 @@ def _evaluate(
                 p3_parameters["depth.invalid.policy"] = POLICIES["depth.invalid.policy"]
             points_3d_save["protocol"] = _protocol(
                 points_3d_save,
-                "points_3d",
-                task="points3d.dense",
-                vocabularies=_POINTS_3D_VOCABULARIES,
+                _POINTS_3D_DENSE,
                 references=p3_references,
                 parameters=p3_parameters,
                 observations={
@@ -3604,7 +3638,7 @@ def _evaluate(
                 accounting=pairing_accounting(points_3d_dataset),
                 item_statistics=_qualified_statistics(
                     points_3d_results.get("item_statistics"),
-                    _POINTS_3D_METRIC_NAMESPACE,
+                    _POINTS_3D_DENSE.namespace,
                 ),
             )
 
@@ -3619,8 +3653,9 @@ def _evaluate(
             and not args.skip_points_3d
             and not gt_sparse_depth_path
         ):
-            # (When gt.sparse_depth is present the sparse points_3d branch below
-            # evaluates the predicted point map against the LiDAR cloud instead.)
+            # (With gt.sparse_depth the points3d.sparse branch below scores the
+            # point map against the cloud; points3d.dense never runs then, so
+            # the two cannot write the same results file.)
             print(
                 f"\n[POINTS_3D] Skipping '{ds_name}': no usable GT. Provide "
                 "gt.points_3d, or gt.depth with gt.intrinsics/gt.calibration to "
@@ -3703,7 +3738,8 @@ def _evaluate(
                 ),
             )
             points_3d_sparse_save = {
-                "metricSet": _points_3d_metric_set_envelope(
+                "metricSet": _task_envelope(
+                    _POINTS_3D_SPARSE,
                     points_3d_sparse_ns,
                     metadata={
                         **_distribution_metadata(points_3d_sparse_results),
@@ -3733,9 +3769,10 @@ def _evaluate(
                 "meta": _clean_metric_tree({
                     "version": _get_version(),
                     "eval_name": args.eval_name,
-                    "modality": "points_3d",
+                    **_POINTS_3D_SPARSE.meta(),
                     "device": args.device,
                     "gt": {
+                        **_POINTS_3D_SPARSE.gt_meta(),
                         "path": gt_sparse_depth_path,
                         "split": gt_sparse_depth_split,
                         "representation": "point_cloud",
@@ -3800,9 +3837,7 @@ def _evaluate(
 
             points_3d_sparse_save["protocol"] = _protocol(
                 points_3d_sparse_save,
-                "sparse points_3d",
-                task="points3d.sparse",
-                vocabularies=_POINTS_3D_VOCABULARIES,
+                _POINTS_3D_SPARSE,
                 references=read_references(
                     points_3d_sparse_dataset,
                     _sparse_reference_inputs(
@@ -3842,7 +3877,7 @@ def _evaluate(
                 accounting=pairing_accounting(points_3d_sparse_dataset),
                 item_statistics=_qualified_statistics(
                     points_3d_sparse_results.get("item_statistics"),
-                    _POINTS_3D_METRIC_NAMESPACE,
+                    _POINTS_3D_SPARSE.namespace,
                 ),
             )
 
@@ -3862,61 +3897,45 @@ def _evaluate(
             if isinstance(namespace, str):
                 results_files[namespace] = str(path)
 
-        if depth_save:
-            depth_out = save_results(
-                depth_save,
-                dataset_config,
-                modality=pred_depth_key or "depth",
-                eval_name=args.eval_name,
-                split=run.split,
+        # Where every results file of this entry goes, before any is written:
+        # two evaluations never share a file (one would silently replace the
+        # other; e.g. an output_file shared by several modalities).
+        pending = [
+            (label, save, modality)
+            for label, save, modality in (
+                (
+                    "Sparse depth"
+                    if depth_save and depth_save["meta"]["task"] == _DEPTH_SPARSE.id
+                    else "Depth",
+                    depth_save,
+                    pred_depth_key or "depth",
+                ),
+                ("RGB", rgb_save, "rgb"),
+                ("Rays", rays_save, "rays"),
+                ("Points-3D", points_3d_save, "points_3d"),
+                ("Points-3D (sparse GT)", points_3d_sparse_save, "points_3d"),
             )
-            depth_label = (
-                "Sparse depth"
-                if _SPARSE_DEPTH_METRIC_ROOT in depth_save
-                else "Depth"
+            if save
+        ]
+        targets = [
+            results_path(
+                dataset_config, modality, eval_name=args.eval_name, split=run.split
             )
-            _print_saved(depth_label, depth_out)
-            _saved(depth_save, depth_out)
-        if rgb_save:
-            rgb_out = save_results(
-                rgb_save,
-                dataset_config,
-                modality="rgb",
-                eval_name=args.eval_name,
-                split=run.split,
-            )
-            _print_saved("RGB", rgb_out)
-            _saved(rgb_save, rgb_out)
-        if rays_save:
-            rays_out = save_results(
-                rays_save,
-                dataset_config,
-                modality="rays",
-                eval_name=args.eval_name,
-                split=run.split,
-            )
-            _print_saved("Rays", rays_out)
-            _saved(rays_save, rays_out)
-        if points_3d_save:
-            points_3d_out = save_results(
-                points_3d_save,
-                dataset_config,
-                modality="points_3d",
-                eval_name=args.eval_name,
-                split=run.split,
-            )
-            _print_saved("Points-3D", points_3d_out)
-            _saved(points_3d_save, points_3d_out)
-        if points_3d_sparse_save:
-            points_3d_sparse_out = save_results(
-                points_3d_sparse_save,
-                dataset_config,
-                modality="points_3d",
-                eval_name=args.eval_name,
-                split=run.split,
-            )
-            _print_saved("Points-3D (sparse GT)", points_3d_sparse_out)
-            _saved(points_3d_sparse_save, points_3d_sparse_out)
+            for _, _, modality in pending
+        ]
+        claimed: dict[Path, str] = {}
+        for (label, save, _), target in zip(pending, targets):
+            if target in claimed:
+                raise ValueError(
+                    f"'{ds_name}': the {claimed[target]} and {label} results would "
+                    f"both be written to {target}. Give each prediction modality "
+                    "its own location (drop output_file, or scope the modalities)."
+                )
+            claimed[target] = label
+        for (label, save, _), target in zip(pending, targets):
+            write_results(save, target)
+            _print_saved(label, target)
+            _saved(save, target)
 
         # Log to euler_train
         if et_run is not None and et_eval_datasets:

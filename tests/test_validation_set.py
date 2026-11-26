@@ -366,14 +366,14 @@ def test_a_sparse_set_scores_projected_points(tmp_path):
     record = validation_pass.record(step=10)
     document = _assert_valid(validation_set, record)
     assert document["protocol"]["task"] == "depth.sparse"
-    assert document["metricSet"]["metricNamespace"] == "sparsedepth.eval"
+    assert document["metricSet"]["metricNamespace"] == "depth.eval"
     assert document["protocol"]["parameters"]["depth.conversion"] == "planar_to_radial"
     assert record["observations"]["domain.grid"] == [48, 64]
     assert record["parameters"]["spatial.method"] == "pointcloud_projection"
     # the first frame is consistent with the prediction, the second is not
-    absrel = record["per_item"]["sparsedepth.eval.metric.standard.absrel"]
+    absrel = record["per_item"]["depth.eval.metric.standard.absrel"]
     assert absrel[0] == pytest.approx(0.0, abs=1e-5) and absrel[1] > 0.01
     passed = load_validation_pass(document, record)
     again = load_validation_pass(document, validation_pass.record(step=20))
-    name = "sparsedepth.eval.metric.standard.image_mean.absrel"
+    name = "depth.eval.metric.standard.image_mean.absrel"
     assert compare_files(passed, again, name).label == "same protocol"

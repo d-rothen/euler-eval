@@ -510,7 +510,7 @@ def test_cli_serializes_typed_values_axes_and_shared_bin_definitions(
     sparse = "sparse" in kind
     points = "points_3d" in kind
     prediction_key = "points_3d" if points else "depth"
-    root = "points3d" if points else "sparsedepth" if sparse else "depth"
+    root = "points3d" if points else "depth"
     metric = "rmse3d" if points else "rmse"
     gt_key = "sparse_depth" if sparse else prediction_key
     gt = {gt_key: {"path": str(tmp_path)}}

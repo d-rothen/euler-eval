@@ -536,7 +536,7 @@ def _flatten_numeric(obj, prefix=""):
 class TestCliNamespace:
     def test_sparse_metric_paths_conform(self):
         pytest.importorskip("euler_metric_naming")
-        from euler_eval.cli import _POINTS_3D_METRIC_NAMESPACE, _clean_metric_tree
+        from euler_eval.cli import _POINTS_3D_SPARSE, _clean_metric_tree
 
         depth = _dense_depth(seed=11)
         K = _make_intrinsics(400.0, 400.0, 30.0, 20.0)
@@ -556,16 +556,17 @@ class TestCliNamespace:
         names = _flatten_numeric(tree)
         assert names
         for name in names:
-            assert name.startswith(f"{_POINTS_3D_METRIC_NAMESPACE}.")
+            assert name.startswith(f"{_POINTS_3D_SPARSE.namespace}.")
             assert _METRIC_NAMESPACE_RE.fullmatch(name), name
 
     def test_envelope_descriptions_cover_sparse_leaves(self):
         pytest.importorskip("euler_metric_naming")
         from euler_eval.cli import (
             _POINTS_3D_EVAL_DESCRIPTIONS,
+            _POINTS_3D_SPARSE,
             _EvalNamespace,
             _points_3d_eval_axes,
-            _points_3d_metric_set_envelope,
+            _task_envelope,
         )
 
         ns = _EvalNamespace(
@@ -575,7 +576,7 @@ class TestCliNamespace:
             axes=_points_3d_eval_axes(),
             descriptions=_POINTS_3D_EVAL_DESCRIPTIONS,
         )
-        envelope = _points_3d_metric_set_envelope(ns, metadata={})
+        envelope = _task_envelope(_POINTS_3D_SPARSE, ns, metadata={})
         descs = envelope["metricDescriptions"]
         # Leaves emitted on the sparse path must all be described.
         assert "chamfer.completeness" in descs
