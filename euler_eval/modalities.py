@@ -118,7 +118,7 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
     ConfigKey("rgb", "datasets", "prediction", "Restored or generated RGB image."),
     ConfigKey(
         "rays", "datasets", "prediction", "Per-pixel ray direction map.",
-        representation=_RAY_MAP,
+        contract_key="spherical_map", representation=_RAY_MAP,
     ),
     ConfigKey(
         "points_3d", "datasets", "prediction", "Per-pixel 3D point map (3HW).",
@@ -139,7 +139,10 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
         "Sparse GT point cloud (e.g. LiDAR); needs intrinsics and camera_extrinsics.",
         representation=_POINT_CLOUD,
     ),
-    ConfigKey("rays", "gt", "reference", "GT ray direction map.", representation=_RAY_MAP),
+    ConfigKey(
+        "rays", "gt", "reference", "GT ray direction map.",
+        contract_key="spherical_map", representation=_RAY_MAP,
+    ),
     ConfigKey(
         "points_3d", "gt", "reference", "GT 3D point map.", representation=_POINT_MAP
     ),

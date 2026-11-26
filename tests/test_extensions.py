@@ -298,8 +298,10 @@ def test_capability_report_shape(monkeypatch, lab):
     assert keys[("gt", "sparse_depth")]["representation"] == {"form": "point_cloud"}
     assert keys[("gt", "input_rgb")]["contract_key"] == "rgb"
     assert keys[("gt", "lidar_extrinsics")]["pairing"] == "hierarchy"
-    # A key the contract does not know is shown as such, not assumed.
-    assert keys[("datasets", "rays")]["status"] == "unknown"
+    # The config key `rays` reads the contract's persisted key `spherical_map` (a ray map).
+    assert keys[("datasets", "rays")]["contract_key"] == "spherical_map"
+    assert keys[("datasets", "rays")]["modality_id"] == "geometry.camera.ray_direction"
+    assert keys[("gt", "rays")]["status"] == "settled"
     assert report["output_layout"]["version"] == "1.0"
     assert report["output_layout"]["path"].endswith("<eval_name>.json")
     domains = {item["name"]: item for item in report["domains"]}
